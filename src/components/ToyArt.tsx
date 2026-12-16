@@ -1,17 +1,13 @@
-import { useId } from 'react'
+import { useId, type CSSProperties } from 'react'
 import type { Product } from '../types.ts'
 
+/** Фон плитки строится от одного «оттенка» товара и подмешивается к цвету темы, поэтому одинаково хорош в светлой и тёмной теме. */
 export function ToyArt({ product }: { product: Product }) {
   const uid = useId()
   const { art, bg } = product
 
   return (
-    <div
-      className="toy-art"
-      style={{ background: `linear-gradient(145deg, ${bg[0]}, ${bg[1]})` }}
-      role="img"
-      aria-label={product.name}
-    >
+    <div className="toy-art" style={{ '--tint': bg[1] } as CSSProperties} role="img" aria-label={product.name}>
       {art.kind === 'emoji' ? (
         <span className="toy-emoji" aria-hidden="true">
           {art.emoji}
@@ -38,15 +34,7 @@ export function ToyArt({ product }: { product: Product }) {
               <path d="M10 106 Q60 131 110 106" fill="none" />
             </g>
           )}
-          <ellipse
-            cx="42"
-            cy="62"
-            rx="9"
-            ry="15"
-            fill="#fff"
-            opacity=".4"
-            transform="rotate(30 42 62)"
-          />
+          <ellipse cx="42" cy="62" rx="9" ry="15" fill="#fff" opacity=".4" transform="rotate(30 42 62)" />
         </svg>
       )}
     </div>

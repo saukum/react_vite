@@ -3,6 +3,7 @@ import { MAX_PER_LINE } from '../cart/cartReducer.ts'
 import { useCart } from '../cart/useCart.ts'
 import { FREE_DELIVERY_FROM } from '../data/products.ts'
 import { formatPrice, plural } from '../format.ts'
+import { CloseIcon, MinusIcon, PlusIcon } from './Icons.tsx'
 import { ToyArt } from './ToyArt.tsx'
 
 type Step = 'cart' | 'checkout' | 'done'
@@ -57,7 +58,7 @@ export function CartDrawer({ onClose }: Props) {
             {effectiveStep === 'done' && 'Заказ оформлен'}
           </h2>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Закрыть">
-            ✕
+            <CloseIcon />
           </button>
         </header>
 
@@ -89,7 +90,7 @@ export function CartDrawer({ onClose }: Props) {
                             aria-label={`Уменьшить количество: ${product.name}`}
                             onClick={() => cart.setQuantity(product.id, quantity - 1)}
                           >
-                            −
+                            <MinusIcon />
                           </button>
                           <span aria-live="polite">{quantity}</span>
                           <button
@@ -99,7 +100,7 @@ export function CartDrawer({ onClose }: Props) {
                             disabled={quantity >= MAX_PER_LINE}
                             onClick={() => cart.setQuantity(product.id, quantity + 1)}
                           >
-                            +
+                            <PlusIcon />
                           </button>
                         </div>
                       </div>

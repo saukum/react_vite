@@ -2,9 +2,12 @@ import { useCallback, useMemo, useRef, useState } from 'react'
 import { CartProvider } from './cart/CartProvider.tsx'
 import { useCart } from './cart/useCart.ts'
 import { CartDrawer } from './components/CartDrawer.tsx'
+import { CartIcon, GiftIcon, LogoMark, ReturnIcon, SearchIcon, TruckIcon } from './components/Icons.tsx'
 import { ProductCard } from './components/ProductCard.tsx'
-import { products, FREE_DELIVERY_FROM } from './data/products.ts'
+import { ThemeToggle } from './components/ThemeToggle.tsx'
+import { FREE_DELIVERY_FROM, products } from './data/products.ts'
 import { formatPrice, plural } from './format.ts'
+import { useTheme } from './theme/useTheme.ts'
 import { CATEGORIES, type Category } from './types.ts'
 import './App.css'
 
@@ -19,6 +22,7 @@ const SORTS: Record<SortKey, string> = {
 
 function Shop() {
   const { count, total } = useCart()
+  const { theme, toggle: toggleTheme } = useTheme()
   const [cartOpen, setCartOpen] = useState(false)
   const [category, setCategory] = useState<Category | 'all'>('all')
   const [query, setQuery] = useState('')
@@ -26,6 +30,7 @@ function Shop() {
   const [announcement, setAnnouncement] = useState('')
   const catalogRef = useRef<HTMLElement>(null)
 
+  const openCart = useCallback(() => setCartOpen(true), [])
   const closeCart = useCallback(() => setCartOpen(false), [])
 
   const visible = useMemo(() => {
@@ -47,107 +52,110 @@ function Shop() {
     }
   }, [category, query, sort])
 
+  const itemsLabel = (n: number) => `${n} ${plural(n, ['товар', 'товара', 'товаров'])}`
+
   return (
     <>
-      <div className="snow" aria-hidden="true">
-        {Array.from({ length: 24 }, (_, i) => (
-          <i key={i} style={{ '--i': i } as React.CSSProperties} />
-        ))}
-      </div>
-
       <header className="site-header">
         <div className="container header-row">
           <a className="logo" href="#top" aria-label="Снежинка — на главную">
-            <span aria-hidden="true">❄️</span> Снежинка
+            <LogoMark />
+            <span>Снежинка</span>
           </a>
           <nav className="header-nav" aria-label="Основная навигация">
             <a href="#catalog">Каталог</a>
             <a href="#delivery">Доставка</a>
           </nav>
-          <button type="button" className="btn cart-btn" onClick={() => setCartOpen(true)}>
-            <span aria-hidden="true">🛒</span> Корзина
-            {count > 0 && (
-              <span className="cart-count" aria-label={`${count} ${plural(count, ['товар', 'товара', 'товаров'])} на ${formatPrice(total)}`}>
-                {count}
-              </span>
-            )}
-          </button>
+          <div className="header-actions">
+            <ThemeToggle theme={theme} onToggle={toggleTheme} />
+            <button type="button" className="btn btn-ghost cart-btn" onClick={openCart}>
+              <CartIcon />
+              <span className="cart-label">Корзина</span>
+              {count > 0 && (
+                <span className="cart-count" aria-label={`${itemsLabel(count)} на ${formatPrice(total)}`}>
+                  {count}
+                </span>
+              )}
+            </button>
+          </div>
         </div>
       </header>
 
       <main id="top">
-        <section className="hero">
-          <div className="container hero-inner">
-            <div>
-              <p className="eyebrow">Новогодняя коллекция</p>
-              <h1>Игрушки, с которых начинается праздник</h1>
+        <section className="container hero-wrap" aria-labelledby="hero-title">
+          <div className="hero">
+            <div className="hero-copy">
+              <p className="eyebrow">Новогодняя коллекция 2027</p>
+              <h1 id="hero-title">Игрушки, с которых начинается праздник</h1>
               <p className="lead">
-                Стеклянные шары, фигурки и подвески ручной работы. Соберите ёлку мечты — доставим бесплатно при заказе от{' '}
-                {formatPrice(FREE_DELIVERY_FROM)}.
+                Стеклянные шары, фигурки и подвески ручной работы. Бесплатная доставка от {formatPrice(FREE_DELIVERY_FROM)}.
               </p>
               <button
                 type="button"
-                className="btn btn-primary btn-lg"
+                className="btn btn-light btn-lg"
                 onClick={() => catalogRef.current?.scrollIntoView({ behavior: 'smooth' })}
               >
                 Смотреть каталог
               </button>
             </div>
             <div className="hero-art" aria-hidden="true">
-              <span className="hero-tree">🎄</span>
-              <span className="hero-orn o1">🔴</span>
-              <span className="hero-orn o2">🔔</span>
-              <span className="hero-orn o3">⭐</span>
+              <span className="tile t1">🎄</span>
+              <span className="tile t2">🔔</span>
+              <span className="tile t3">🎅</span>
             </div>
           </div>
         </section>
 
         <section id="catalog" ref={catalogRef} className="container catalog" aria-labelledby="catalog-title">
-          <h2 id="catalog-title">Каталог</h2>
+          <div className="section-head">
+            <h2 id="catalog-title">Каталог</h2>
+            <p className="muted" aria-live="polite">
+              {itemsLabel(visible.length)}
+            </p>
+          </div>
 
           <div className="toolbar">
-            <div className="chips" role="group" aria-label="Категории">
-              <button type="button" className="chip" aria-pressed={category === 'all'} onClick={() => setCategory('all')}>
-                Все
-              </button>
-              {(Object.keys(CATEGORIES) as Category[]).map((key) => (
-                <button
-                  key={key}
-                  type="button"
-                  className="chip"
-                  aria-pressed={category === key}
-                  onClick={() => setCategory(key)}
-                >
-                  {CATEGORIES[key]}
-                </button>
-              ))}
-            </div>
-            <div className="toolbar-right">
+            <div className="search-box">
+              <SearchIcon />
               <input
                 type="search"
-                className="search"
                 placeholder="Поиск игрушек"
                 aria-label="Поиск игрушек"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />
-              <select aria-label="Сортировка" value={sort} onChange={(e) => setSort(e.target.value as SortKey)}>
-                {(Object.keys(SORTS) as SortKey[]).map((key) => (
-                  <option key={key} value={key}>
-                    {SORTS[key]}
-                  </option>
-                ))}
-              </select>
             </div>
+            <select aria-label="Сортировка" value={sort} onChange={(e) => setSort(e.target.value as SortKey)}>
+              {(Object.keys(SORTS) as SortKey[]).map((key) => (
+                <option key={key} value={key}>
+                  {SORTS[key]}
+                </option>
+              ))}
+            </select>
           </div>
 
-          <p className="muted result-count">
-            Найдено: {visible.length} {plural(visible.length, ['товар', 'товара', 'товаров'])}
-          </p>
+          <div className="chips" role="group" aria-label="Категории">
+            <button type="button" className="chip" aria-pressed={category === 'all'} onClick={() => setCategory('all')}>
+              Все
+            </button>
+            {(Object.keys(CATEGORIES) as Category[]).map((key) => (
+              <button
+                key={key}
+                type="button"
+                className="chip"
+                aria-pressed={category === key}
+                onClick={() => setCategory(key)}
+              >
+                {CATEGORIES[key]}
+              </button>
+            ))}
+          </div>
 
           {visible.length === 0 ? (
             <div className="empty">
-              <p className="big-emoji" aria-hidden="true">🔍</p>
+              <p className="big-emoji" aria-hidden="true">
+                🔍
+              </p>
               <p>Ничего не нашлось. Попробуйте изменить запрос или категорию.</p>
               <button
                 type="button"
@@ -170,20 +178,34 @@ function Shop() {
         </section>
 
         <section id="delivery" className="container perks" aria-label="Условия магазина">
-          <div>
-            <h3>🚚 Доставка</h3>
-            <p>
-              От {formatPrice(FREE_DELIVERY_FROM)} — бесплатно, иначе фиксированная стоимость. Игрушки упаковываем в
-              ударопрочные коробки.
-            </p>
+          <div className="perk">
+            <span className="perk-icon">
+              <TruckIcon />
+            </span>
+            <div>
+              <h3>Доставка</h3>
+              <p>
+                От {formatPrice(FREE_DELIVERY_FROM)} — бесплатно. Игрушки едут в ударопрочных коробках.
+              </p>
+            </div>
           </div>
-          <div>
-            <h3>🎁 Подарочная упаковка</h3>
-            <p>Укажите пожелание в комментарии к заказу — аккуратно упакуем.</p>
+          <div className="perk">
+            <span className="perk-icon">
+              <GiftIcon />
+            </span>
+            <div>
+              <h3>Подарочная упаковка</h3>
+              <p>Напишите пожелание в комментарии к заказу — аккуратно упакуем.</p>
+            </div>
           </div>
-          <div>
-            <h3>↩️ Возврат</h3>
-            <p>Если игрушка пришла с дефектом, заменим или вернём деньги.</p>
+          <div className="perk">
+            <span className="perk-icon">
+              <ReturnIcon />
+            </span>
+            <div>
+              <h3>Возврат</h3>
+              <p>Если игрушка пришла с дефектом, заменим или вернём деньги.</p>
+            </div>
           </div>
         </section>
       </main>
@@ -193,6 +215,16 @@ function Shop() {
           <p>© 2026 Снежинка. Демонстрационный интернет-магазин: заказы не обрабатываются, оплата не принимается.</p>
         </div>
       </footer>
+
+      {count > 0 && !cartOpen && (
+        <button type="button" className="cart-bar" onClick={openCart}>
+          <span className="cart-bar-left">
+            <CartIcon />
+            {itemsLabel(count)}
+          </span>
+          <strong>{formatPrice(total)}</strong>
+        </button>
+      )}
 
       <div className="sr-only" role="status" aria-live="polite">
         {announcement}
