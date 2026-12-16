@@ -1,11 +1,11 @@
-const rub = new Intl.NumberFormat('ru-RU', {
+const kzt = new Intl.NumberFormat('ru-KZ', {
   style: 'currency',
-  currency: 'RUB',
+  currency: 'KZT',
   maximumFractionDigits: 0,
 })
 
 export function formatPrice(value: number): string {
-  return rub.format(value)
+  return kzt.format(value)
 }
 
 /** Склонение: plural(1, ['товар', 'товара', 'товаров']) → «товар». */

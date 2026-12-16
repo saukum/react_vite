@@ -18,7 +18,7 @@ export interface Product {
   id: string
   name: string
   description: string
-  /** Цена в рублях. */
+  /** Цена в тенге. */
   price: number
   /** Цена до скидки, если она есть. */
   oldPrice?: number
@@ -30,6 +30,8 @@ export interface Product {
   size: string
   /** Цвета градиента фона карточки. */
   bg: [string, string]
+  /** Фото товара из public/images. Если не загрузилось — показываем art. */
+  image?: string
   art: ToyArtSpec
 }
 

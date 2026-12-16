@@ -213,6 +213,13 @@ function Shop() {
       <footer className="site-footer">
         <div className="container">
           <p>© 2026 Снежинка. Демонстрационный интернет-магазин: заказы не обрабатываются, оплата не принимается.</p>
+          <p>
+            Иллюстративные фото —{' '}
+            <a href="https://unsplash.com" target="_blank" rel="noreferrer">
+              Unsplash
+            </a>
+            ; реальные товары могут отличаться.
+          </p>
         </div>
       </footer>
 

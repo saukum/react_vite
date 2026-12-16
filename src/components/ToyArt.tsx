@@ -1,14 +1,30 @@
-import { useId, type CSSProperties } from 'react'
+import { useId, useState, type CSSProperties } from 'react'
 import type { Product } from '../types.ts'
 
-/** Фон плитки строится от одного «оттенка» товара и подмешивается к цвету темы, поэтому одинаково хорош в светлой и тёмной теме. */
+/**
+ * Фото товара; если его нет или оно не загрузилось — векторная иллюстрация.
+ * Фон плитки строится от одного «оттенка» товара и подмешивается к цвету темы,
+ * поэтому одинаково хорош в светлой и тёмной теме.
+ */
 export function ToyArt({ product }: { product: Product }) {
   const uid = useId()
-  const { art, bg } = product
+  const [photoFailed, setPhotoFailed] = useState(false)
+  const { art, bg, image } = product
 
   return (
     <div className="toy-art" style={{ '--tint': bg[1] } as CSSProperties} role="img" aria-label={product.name}>
-      {art.kind === 'emoji' ? (
+      {image && !photoFailed ? (
+        <img
+          className="toy-photo"
+          src={image}
+          alt=""
+          width={800}
+          height={800}
+          loading="lazy"
+          decoding="async"
+          onError={() => setPhotoFailed(true)}
+        />
+      ) : art.kind === 'emoji' ? (
         <span className="toy-emoji" aria-hidden="true">
           {art.emoji}
         </span>
