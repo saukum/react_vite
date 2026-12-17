@@ -750,6 +750,120 @@ select {
   gap: 10px;
 }
 
+/* ---------- Консультант ---------- */
+.consult-btn {
+  padding: 0 12px;
+}
+.consult-label {
+  display: none;
+}
+.consult-body {
+  flex: 1;
+  display: grid;
+  align-content: start;
+  gap: 16px;
+  padding: 20px 20px calc(20px + env(safe-area-inset-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.consult-form {
+  display: grid;
+  gap: 8px;
+}
+.consult-form label {
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+.consult-form textarea {
+  width: 100%;
+  min-height: 92px;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  font-size: 1rem; /* 16px — iOS не увеличивает страницу при фокусе */
+  resize: vertical;
+}
+.consult-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.consult-examples {
+  flex-wrap: wrap;
+  overflow: visible;
+}
+.consult-result {
+  display: grid;
+  gap: 14px;
+}
+.consult-thinking {
+  animation: pulse 1.2s ease-in-out infinite;
+}
+@keyframes pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+.consult-answer {
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.consult-log {
+  padding: 12px 16px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  font-size: 0.875rem;
+}
+.consult-log h3 {
+  margin-bottom: 8px;
+  font-size: 0.75rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.consult-log ol {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.consult-log li {
+  display: grid;
+  gap: 2px;
+}
+.consult-log code {
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+.consult-log li > code {
+  color: var(--blue-ink);
+}
+.log-none {
+  font-weight: 600;
+}
+.log-bad > span:last-child {
+  color: var(--accent-soft-ink);
+}
+.log-raw {
+  color: var(--muted);
+}
+.notice-error {
+  background: var(--accent-soft);
+  color: var(--accent-soft-ink);
+}
+
 /* ---------- ≥ 640px: планшет ---------- */
 @media (min-width: 640px) {
   .container {
@@ -758,9 +872,11 @@ select {
   .header-row {
     height: 68px;
   }
-  .cart-label {
+  .cart-label,
+  .consult-label {
     display: inline;
   }
+  .consult-btn,
   .cart-btn {
     padding: 0 16px;
     border-color: var(--border);

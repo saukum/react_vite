@@ -2,7 +2,8 @@ import { useCallback, useMemo, useRef, useState } from 'react'
 import { CartProvider } from './cart/CartProvider.tsx'
 import { useCart } from './cart/useCart.ts'
 import { CartDrawer } from './components/CartDrawer.tsx'
-import { CartIcon, GiftIcon, LogoMark, ReturnIcon, SearchIcon, TruckIcon } from './components/Icons.tsx'
+import { ConsultantDrawer } from './components/ConsultantDrawer.tsx'
+import { CartIcon, ChatIcon, GiftIcon, LogoMark, ReturnIcon, SearchIcon, TruckIcon } from './components/Icons.tsx'
 import { ProductCard } from './components/ProductCard.tsx'
 import { ThemeToggle } from './components/ThemeToggle.tsx'
 import { FREE_DELIVERY_FROM, products } from './data/products.ts'
@@ -24,6 +25,7 @@ function Shop() {
   const { count, total } = useCart()
   const { theme, toggle: toggleTheme } = useTheme()
   const [cartOpen, setCartOpen] = useState(false)
+  const [consultOpen, setConsultOpen] = useState(false)
   const [category, setCategory] = useState<Category | 'all'>('all')
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<SortKey>('popular')
@@ -32,6 +34,8 @@ function Shop() {
 
   const openCart = useCallback(() => setCartOpen(true), [])
   const closeCart = useCallback(() => setCartOpen(false), [])
+  const openConsult = useCallback(() => setConsultOpen(true), [])
+  const closeConsult = useCallback(() => setConsultOpen(false), [])
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -68,6 +72,10 @@ function Shop() {
           </nav>
           <div className="header-actions">
             <ThemeToggle theme={theme} onToggle={toggleTheme} />
+            <button type="button" className="btn btn-ghost consult-btn" aria-label="Консультант" onClick={openConsult}>
+              <ChatIcon />
+              <span className="consult-label">Консультант</span>
+            </button>
             <button type="button" className="btn btn-ghost cart-btn" onClick={openCart}>
               <CartIcon />
               <span className="cart-label">Корзина</span>
@@ -238,6 +246,7 @@ function Shop() {
       </div>
 
       {cartOpen && <CartDrawer onClose={closeCart} />}
+      {consultOpen && <ConsultantDrawer onClose={closeConsult} />}
     </>
   )
 }
