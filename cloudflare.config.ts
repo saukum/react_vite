@@ -14,6 +14,11 @@ export default defineConfig({
 		env: {
 			// Workers AI. В локальной разработке ходит в удалённый Cloudflare.
 			AI: bindings.ai({ dev: { remote: true } }),
+			// Лимиты на /api/consult: каждый запрос — это платный вызов модели.
+			// С одного IP — не больше 5 в минуту.
+			RATE_LIMIT_IP: bindings.rateLimit({ namespace: "20261", simple: { limit: 5, period: 60 } }),
+			// Со всех адресов вместе — не больше 60 в минуту (в пределах одного дата-центра).
+			RATE_LIMIT_ALL: bindings.rateLimit({ namespace: "20262", simple: { limit: 60, period: 60 } }),
 		},
 	},
 });

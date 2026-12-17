@@ -8,8 +8,15 @@ function json(body: unknown, status = 200): Response {
   return Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } })
 }
 
-function fail(error: string, status: number): Response {
-  return json({ error } satisfies ConsultError, status)
+function fail(error: string, status: number, headers?: HeadersInit): Response {
+  return Response.json({ error } satisfies ConsultError, { status, headers: { 'Cache-Control': 'no-store', ...headers } })
+}
+
+/** Простой лимит: с одного IP и со всех адресов вместе. true — запрос можно выполнять. */
+async function allowed(request: Request, env: Env): Promise<boolean> {
+  const ip = request.headers.get('cf-connecting-ip') ?? 'local'
+  const [perIp, overall] = await Promise.all([env.RATE_LIMIT_IP.limit({ key: ip }), env.RATE_LIMIT_ALL.limit({ key: 'all' })])
+  return perIp.success && overall.success
 }
 
 async function handleConsult(request: Request, env: Env): Promise<Response> {
@@ -29,6 +36,11 @@ async function handleConsult(request: Request, env: Env): Promise<Response> {
   if (typeof question !== 'string' || question.trim() === '') return fail('Напишите вопрос.', 400)
   if (Array.from(question).length > MAX_QUESTION_LENGTH) {
     return fail(`Вопрос длиннее ${MAX_QUESTION_LENGTH} символов. Сократите его.`, 400)
+  }
+
+  // Лимит проверяем только для запросов, которые дошли бы до модели.
+  if (!(await allowed(request, env))) {
+    return fail('Слишком много вопросов. Подождите минуту и спросите снова.', 429, { 'Retry-After': '60' })
   }
 
   try {
