@@ -1,6 +1,8 @@
-import type { ConsultResponse, ToolCallLog } from '../src/consult-types.ts'
+import type { ConsultResponse, ToolCallLog, ToolCallStatus } from '../src/consult-types.ts'
+import { formatPrice, plural } from '../src/format.ts'
 import { findProducts } from './catalog.ts'
-import { FIND_PRODUCTS, parseFindProductsArguments, tools } from './tools.ts'
+import { calcDelivery } from './delivery.ts'
+import { CALC_DELIVERY, FIND_PRODUCTS, parseCalcDeliveryArguments, parseFindProductsArguments, tools } from './tools.ts'
 
 /** Только эта модель: часть моделей Workers AI платные. */
 export const MODEL = '@cf/google/gemma-4-26b-a4b-it'
@@ -15,7 +17,9 @@ const SYSTEM_PROMPT = `Ты — консультант интернет-мага
 Правила:
 - Названия, цены и характеристики товаров бери ТОЛЬКО из результата функции ${FIND_PRODUCTS}. Ничего не придумывай и не вспоминай по памяти.
 - Цены называй в тенге (₸), как их вернула функция.
-- Если функция ничего не нашла, так и скажи покупателю и предложи изменить категорию или бюджет.
+- Стоимость и сроки доставки бери ТОЛЬКО из результата функции ${CALC_DELIVERY}. Если покупатель не назвал город, спроси город и не угадывай. Как только город известен, сразу вызывай функцию: сумма заказа необязательна, её не требуй. Название города передавай как написал покупатель, даже если не уверен, что мы туда доставляем: список городов проверяет сама функция.
+- Если вопрос и про товары, и про доставку, вызови обе функции.
+- Если функция ничего не нашла или не знает город, так и скажи покупателю и предложи изменить категорию или бюджет.
 - Данных об остатках на складе нет: о наличии говори только, что товар есть в каталоге.
 - На приветствие просто поздоровайся и спроси, чем помочь, функцию не вызывай.
 - Отвечай только про товары магазина; на посторонние темы вежливо откажись.
@@ -71,44 +75,83 @@ function toolMessage(toolCallId: string, payload: unknown): Message {
   return { role: 'tool', tool_call_id: toolCallId, content: JSON.stringify(payload) }
 }
 
-/** Выполняет один запрошенный моделью вызов. Всё, что пришло от модели, проверяется здесь. */
-function runToolCall(call: ModelToolCall): { log: ToolCallLog; sentArguments: string; reply: Message } {
-  if (call.name !== FIND_PRODUCTS) {
-    const error = `Функции «${call.name}» не существует. Доступна только ${FIND_PRODUCTS}.`
-    return {
-      log: { name: call.name, arguments: {}, status: 'unknown_function', found: 0, error },
-      sentArguments: '{}',
-      reply: toolMessage(call.id, { error }),
-    }
+interface HandledCall {
+  log: ToolCallLog
+  /** Аргументы, которые уходят обратно модели в истории. Нечитаемую строку не возвращаем: там {}. */
+  sentArguments: string
+  reply: Message
+}
+
+/** Ответ на вызов, который не удалось выполнить: модель получает ошибку, журнал — запись с ошибкой. */
+function failed(call: ModelToolCall, status: ToolCallStatus, args: Record<string, unknown>, error: string, raw?: string): HandledCall {
+  return {
+    log: {
+      name: call.name,
+      arguments: args,
+      status,
+      result: `ошибка: ${error}`,
+      error,
+      ...(raw !== undefined && { rawArguments: raw.slice(0, 300) }),
+    },
+    sentArguments: JSON.stringify(args),
+    reply: toolMessage(call.id, { error, hint: 'Вызови функцию заново с корректными аргументами или ответь без неё.' }),
   }
+}
 
+function findProductsCall(call: ModelToolCall): HandledCall {
   const parsed = parseFindProductsArguments(call.arguments)
+  if (parsed.status !== 'ok') return failed(call, parsed.status, parsed.args, parsed.error, parsed.raw)
 
-  if (parsed.status !== 'ok') {
-    const log: ToolCallLog = {
+  const items = findProducts(parsed.value)
+  return {
+    log: {
       name: call.name,
       arguments: parsed.args,
-      status: parsed.status,
-      found: 0,
-      error: parsed.error,
-      ...(parsed.raw !== undefined && { rawArguments: parsed.raw.slice(0, 300) }),
-    }
-    return {
-      log,
-      // Нечитаемую строку модели не возвращаем: в историю уходит {}.
-      sentArguments: JSON.stringify(parsed.args),
-      reply: toolMessage(call.id, { error: parsed.error, hint: 'Вызови функцию заново с корректными аргументами или ответь без неё.' }),
-    }
-  }
-
-  const items = findProducts(parsed.search)
-  return {
-    log: { name: call.name, arguments: parsed.args, status: 'ok', found: items.length },
+      status: 'ok',
+      result: `код вернул ${items.length} ${plural(items.length, ['товар', 'товара', 'товаров'])}`,
+    },
     sentArguments: JSON.stringify(parsed.args),
     reply: toolMessage(
       call.id,
       items.length === 0 ? { found: 0, products: [], note: 'В каталоге ничего не найдено.' } : { found: items.length, products: items },
     ),
+  }
+}
+
+function calcDeliveryCall(call: ModelToolCall): HandledCall {
+  const parsed = parseCalcDeliveryArguments(call.arguments)
+  if (parsed.status !== 'ok') return failed(call, parsed.status, parsed.args, parsed.error, parsed.raw)
+
+  const quote = calcDelivery(parsed.value.city, parsed.value.orderSum)
+  if (!quote) {
+    return failed(
+      call,
+      'bad_args',
+      parsed.args,
+      `Город «${parsed.value.city.slice(0, 60)}» не найден в списке доставки. Уточни название города у покупателя.`,
+    )
+  }
+  return {
+    log: {
+      name: call.name,
+      arguments: parsed.args,
+      status: 'ok',
+      result: `код вернул: ${quote.city} — ${quote.free ? 'бесплатно' : formatPrice(quote.price_kzt)}, ${quote.time}`,
+    },
+    sentArguments: JSON.stringify(parsed.args),
+    reply: toolMessage(call.id, quote),
+  }
+}
+
+/** Выполняет один запрошенный моделью вызов. Всё, что пришло от модели, проверяется здесь. */
+function runToolCall(call: ModelToolCall): HandledCall {
+  switch (call.name) {
+    case FIND_PRODUCTS:
+      return findProductsCall(call)
+    case CALC_DELIVERY:
+      return calcDeliveryCall(call)
+    default:
+      return failed(call, 'unknown_function', {}, `Функции «${call.name.slice(0, 60)}» не существует. Доступны: ${FIND_PRODUCTS}, ${CALC_DELIVERY}.`)
   }
 }
 

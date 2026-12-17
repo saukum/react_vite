@@ -3,10 +3,18 @@ import { CATEGORIES } from '../src/types.ts'
 import { CATEGORY_KEYS, isCategory, type FindProductsArgs } from './catalog.ts'
 
 export const FIND_PRODUCTS = 'find_products'
+export const CALC_DELIVERY = 'calc_delivery'
 
 /** Описание функции — дословно из задания. */
 export const FIND_PRODUCTS_DESCRIPTION =
   'Ищет товары в каталоге магазина. Вызывай всегда, когда покупатель спрашивает о товарах, ценах, наличии или подарке. Не вызывай для приветствий. Оба фильтра необязательны: без них вернёт весь каталог'
+
+/** Описание функции — дословно из задания, включая пробел в конце строки про время и цену (поэтому строки склеены явно). */
+export const CALC_DELIVERY_DESCRIPTION =
+  'Что делает: принимает вопрос про доставку и возвращает цену время.\n' +
+  '\n' +
+  '1. Когда вызывать: Когда у клиента есть вопросы про время, цену доставки \n' +
+  '2. Когда не вызывать: например, на вопросы о товарах и ценах игрушек (для этого есть `find_products`) и на приветствия.'
 
 export const tools = [
   {
@@ -31,21 +39,41 @@ export const tools = [
       },
     },
   },
+  {
+    type: 'function' as const,
+    function: {
+      name: CALC_DELIVERY,
+      description: CALC_DELIVERY_DESCRIPTION,
+      parameters: {
+        type: 'object',
+        properties: {
+          city: { type: 'string', description: 'Город доставки, например «Алматы»' },
+          order_sum: { type: 'number', description: 'Сумма заказа в тенге (₸), если известна' },
+        },
+        required: ['city'],
+      },
+    },
+  },
 ]
 
-export type ParsedArguments =
-  | { status: 'ok'; args: Record<string, unknown>; search: FindProductsArgs }
-  | { status: Exclude<ToolCallStatus, 'ok' | 'unknown_function'>; args: Record<string, unknown>; raw?: string; error: string }
+type Failure = {
+  status: Exclude<ToolCallStatus, 'ok' | 'unknown_function'>
+  /** Аргументы, которые уходят обратно модели: при bad_json — {}. */
+  args: Record<string, unknown>
+  raw?: string
+  error: string
+}
+export type ParsedArguments<T> = { status: 'ok'; args: Record<string, unknown>; value: T } | Failure
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 /**
- * Читает и проверяет аргументы, которые прислала модель.
- * Строка, которая не разбирается как JSON, заменяется на {} — обратно модели её не отправляем.
+ * Читает аргументы, которые прислала модель. Строка, которая не разбирается как JSON,
+ * заменяется на {} — обратно модели её не отправляем.
  */
-export function parseFindProductsArguments(raw: unknown): ParsedArguments {
+function readObject(raw: unknown): { ok: true; obj: Record<string, unknown> } | { ok: false; failure: Failure } {
   let value: unknown = raw
 
   if (typeof raw === 'string') {
@@ -53,10 +81,8 @@ export function parseFindProductsArguments(raw: unknown): ParsedArguments {
       value = JSON.parse(raw)
     } catch {
       return {
-        status: 'bad_json',
-        args: {},
-        raw,
-        error: 'Аргументы вызова не прочитались как JSON и заменены на {}.',
+        ok: false,
+        failure: { status: 'bad_json', args: {}, raw, error: 'Аргументы вызова не прочитались как JSON и заменены на {}.' },
       }
     }
   } else if (raw === undefined || raw === null) {
@@ -64,34 +90,68 @@ export function parseFindProductsArguments(raw: unknown): ParsedArguments {
   }
 
   if (!isPlainObject(value)) {
-    return { status: 'bad_args', args: {}, error: 'Аргументы должны быть JSON-объектом, например {"max_price": 5000}.' }
+    return {
+      ok: false,
+      failure: { status: 'bad_args', args: {}, error: 'Аргументы должны быть JSON-объектом, например {"max_price": 5000}.' },
+    }
   }
+  return { ok: true, obj: value }
+}
+
+/** Необязательное неотрицательное число (допускаем числовую строку). undefined — не передано. */
+function readOptionalAmount(value: unknown): number | undefined | null {
+  if (value === undefined || value === null) return undefined
+  const n = typeof value === 'string' && /^\d+(\.\d+)?$/.test(value.trim()) ? Number(value) : value
+  return typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1_000_000_000 ? n : null
+}
+
+export function parseFindProductsArguments(raw: unknown): ParsedArguments<FindProductsArgs> {
+  const read = readObject(raw)
+  if (!read.ok) return read.failure
+  const { obj } = read
 
   const search: FindProductsArgs = {}
-  const { category, max_price: maxPrice } = value
+  const { category, max_price: maxPrice } = obj
 
   if (category !== undefined && category !== null) {
     if (!isCategory(category)) {
       return {
         status: 'bad_args',
-        args: value,
+        args: obj,
         error: `Неизвестная категория. Допустимые значения category: ${CATEGORY_KEYS.join(', ')}. Либо не передавай category.`,
       }
     }
     search.category = category
   }
 
-  if (maxPrice !== undefined && maxPrice !== null) {
-    const price = typeof maxPrice === 'string' && /^\d+(\.\d+)?$/.test(maxPrice.trim()) ? Number(maxPrice) : maxPrice
-    if (typeof price !== 'number' || !Number.isFinite(price) || price < 0 || price > 1_000_000_000) {
-      return {
-        status: 'bad_args',
-        args: value,
-        error: 'max_price должен быть неотрицательным числом в тенге. Либо не передавай max_price.',
-      }
-    }
-    search.maxPrice = price
+  const price = readOptionalAmount(maxPrice)
+  if (price === null) {
+    return { status: 'bad_args', args: obj, error: 'max_price должен быть неотрицательным числом в тенге. Либо не передавай max_price.' }
+  }
+  if (price !== undefined) search.maxPrice = price
+
+  return { status: 'ok', args: obj, value: search }
+}
+
+export interface CalcDeliveryArgs {
+  city: string
+  orderSum?: number
+}
+
+export function parseCalcDeliveryArguments(raw: unknown): ParsedArguments<CalcDeliveryArgs> {
+  const read = readObject(raw)
+  if (!read.ok) return read.failure
+  const { obj } = read
+
+  const { city, order_sum: orderSum } = obj
+  if (typeof city !== 'string' || city.trim() === '' || city.length > 100) {
+    return { status: 'bad_args', args: obj, error: 'city обязателен: название города строкой, например "Алматы".' }
   }
 
-  return { status: 'ok', args: value, search }
+  const sum = readOptionalAmount(orderSum)
+  if (sum === null) {
+    return { status: 'bad_args', args: obj, error: 'order_sum должен быть неотрицательным числом в тенге. Либо не передавай order_sum.' }
+  }
+
+  return { status: 'ok', args: obj, value: { city: city.trim(), ...(sum !== undefined && { orderSum: sum }) } }
 }

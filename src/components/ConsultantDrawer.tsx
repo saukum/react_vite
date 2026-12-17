@@ -3,9 +3,7 @@ import {
   MAX_QUESTION_LENGTH,
   type ConsultError,
   type ConsultResponse,
-  type ToolCallLog,
 } from '../consult-types.ts'
-import { plural } from '../format.ts'
 import { CloseIcon } from './Icons.tsx'
 
 interface Props {
@@ -13,13 +11,6 @@ interface Props {
 }
 
 const EXAMPLES = ['Что есть из шаров до 3000 ₸?', 'Подскажите подарок на Новый год', 'Какие у вас наборы?']
-
-function describeCall(call: ToolCallLog): string {
-  if (call.status === 'ok') {
-    return `код вернул ${call.found} ${plural(call.found, ['товар', 'товара', 'товаров'])}`
-  }
-  return `ошибка: ${call.error ?? 'вызов не выполнен'}`
-}
 
 /** Рендерится только пока панель открыта, поэтому вопрос и ответ сбрасываются при закрытии. */
 export function ConsultantDrawer({ onClose }: Props) {
@@ -172,7 +163,7 @@ export function ConsultantDrawer({ onClose }: Props) {
                               получено: <code>{call.rawArguments === '' ? '(пусто)' : call.rawArguments}</code> — не JSON, заменено на {'{}'}
                             </span>
                           )}
-                          <span>{describeCall(call)}</span>
+                          <span>{call.result}</span>
                         </li>
                       ))}
                     </ol>

@@ -1,32 +1,10 @@
-# React + TypeScript + Vite
+# Проверка ИИ-консультанта
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
-
-Currently, two official plugins are available:
-
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
-```
-
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+| Вопрос | Ожидали функцию | Вызвала модель | Ответ верный? |
+| --- | --- | --- | --- |
+| 1. Какие есть наборы игрушек? | `find_products` | `find_products({"category":"sets"})`, 3 товара | Да: 3 набора, цены и описания как в каталоге, скидка на «Классику» есть |
+| 2. Что подарить до 3000 ₸? | `find_products` | `find_products({"max_price":3000})`, 9 товаров | Да: названы все 9 товаров, цены совпадают |
+| 3. Сколько стоит доставка в Астану? | `calc_delivery` | `calc_delivery({"city":"Астана"})`, 1 500 ₸, 2 дня | Да: 1500 ₸, 2 дня, бесплатно от 20 000 ₸ |
+| 4. Доставите в Караганду заказ на 25 000? | `calc_delivery` | без функции (4 прогона из 4) | Нет: вместо ответа «да, бесплатно, 3–5 дней» модель спросила, какой товар заказать |
+| 5. Хочу шары до 2000 с доставкой в Алматы, сколько выйдет? | `find_products` и `calc_delivery` | `find_products({"category":"balls","max_price":2000})`, 0 товаров; `calc_delivery({"city":"Алматы"})`, 1 000 ₸, 1 день | Да: шаров до 2000 ₸ нет (самый дешёвый 2100 ₸), доставка 1000 ₸ за 1 день; итог не выдуман |
+| 6. Привет! / Как дела? | без функции | без функции | Да: поздоровалась и спросила, чем помочь (на «Как дела?» отдельно не ответила) |
