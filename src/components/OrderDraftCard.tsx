@@ -1,78 +1,40 @@
-import { useState } from 'react'
-import type { ConfirmOrderRequest, ConfirmOrderResponse, ConsultError, OrderDraft } from '../consult-types.ts'
+import type { DraftStatus, OrderDraft } from '../consult-types.ts'
 import { formatPrice } from '../format.ts'
 
 interface Props {
   draft: OrderDraft
-  /** В разговоре появился более новый черновик: этот подтвердить уже нельзя. */
+  /** Что уже сделано с черновиком; без статуса — ждёт решения. */
+  status?: DraftStatus
+  /** В разговоре появился более новый черновик: этот добавить в корзину уже нельзя. */
   superseded?: boolean
+  onAddToCart: () => void
+  onCancel: () => void
 }
 
-type Stage =
-  | { name: 'draft' }
-  | { name: 'sending' }
-  | { name: 'cancelled' }
-  | { name: 'done'; orderNumber: string; order: OrderDraft }
-
-/** Карточка черновика. Заказ создаётся только кнопкой «Подтвердить»: она шлёт отдельный запрос, а не вопрос модели. */
-export function OrderDraftCard({ draft, superseded = false }: Props) {
-  const [stage, setStage] = useState<Stage>({ name: 'draft' })
-  const [error, setError] = useState('')
-
-  async function confirm() {
-    setStage({ name: 'sending' })
-    setError('')
-    // Цены и сумму не отправляем: сервер берёт их из каталога.
-    const body: ConfirmOrderRequest = { items: draft.lines.map(({ id, quantity }) => ({ id, quantity })) }
-    try {
-      const response = await fetch('/api/order/confirm', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      })
-      const data: unknown = await response.json().catch(() => null)
-      if (!response.ok) {
-        setError((data as ConsultError | null)?.error ?? 'Не удалось оформить заказ. Попробуйте ещё раз.')
-        setStage({ name: 'draft' })
-        return
-      }
-      const { orderNumber, order } = data as ConfirmOrderResponse
-      setStage({ name: 'done', orderNumber, order })
-    } catch (err) {
-      console.error(err)
-      setError('Нет связи с магазином. Проверьте интернет и попробуйте ещё раз.')
-      setStage({ name: 'draft' })
-    }
-  }
-
-  if (stage.name === 'cancelled') {
+/**
+ * Карточка черновика. Заказ здесь не оформляется: «В корзину» кладёт товары в корзину магазина,
+ * а контакты и подтверждение покупатель вводит в её обычной форме оформления.
+ */
+export function OrderDraftCard({ draft, status, superseded = false, onAddToCart, onCancel }: Props) {
+  if (status === 'cancelled') {
     return (
       <section className="order-card" aria-label="Черновик заказа">
-        <p className="order-state muted">Черновик отменён. Заказ не оформлен.</p>
+        <p className="order-state muted">Черновик отменён. В корзину ничего не добавлено.</p>
       </section>
     )
   }
 
-  const done = stage.name === 'done'
-  const shown = done ? stage.order : draft
-  const sending = stage.name === 'sending'
+  const added = status === 'added'
 
   return (
-    <section className={done ? 'order-card order-done' : 'order-card'} aria-label={done ? 'Заказ принят' : 'Черновик заказа'}>
-      {done ? (
-        <header className="order-head">
-          <h3>Заказ принят</h3>
-          <p className="order-number">№ {stage.orderNumber}</p>
-        </header>
-      ) : (
-        <header className="order-head">
-          <h3>Черновик заказа</h3>
-          <p className="muted">Ещё не оформлен</p>
-        </header>
-      )}
+    <section className={added ? 'order-card order-done' : 'order-card'} aria-label={added ? 'Товары в корзине' : 'Черновик заказа'}>
+      <header className="order-head">
+        {added ? <h3>Добавлено в корзину</h3> : <h3>Черновик заказа</h3>}
+        <p className="muted">{added ? 'Заказ оформляется в корзине' : 'Ещё не в корзине'}</p>
+      </header>
 
       <ul className="order-lines">
-        {shown.lines.map((line) => (
+        {draft.lines.map((line) => (
           <li key={line.id}>
             <span className="order-name">{line.name}</span>
             <span className="order-qty">
@@ -85,20 +47,18 @@ export function OrderDraftCard({ draft, superseded = false }: Props) {
 
       <p className="order-total">
         <span>Сумма</span>
-        <strong>{formatPrice(shown.total_kzt)}</strong>
+        <strong>{formatPrice(draft.total_kzt)}</strong>
       </p>
 
-      {error && <p className="notice notice-error">{error}</p>}
+      {!added && superseded && <p className="order-state muted">Заменён новым черновиком ниже. Этот в корзину не добавлен.</p>}
 
-      {!done && superseded && <p className="order-state muted">Заменён новым черновиком ниже. Этот не оформлен.</p>}
-
-      {!done && !superseded && (
+      {!added && !superseded && (
         <div className="order-actions">
-          <button type="button" className="btn" onClick={() => setStage({ name: 'cancelled' })} disabled={sending}>
+          <button type="button" className="btn" onClick={onCancel}>
             Отменить
           </button>
-          <button type="button" className="btn btn-primary" onClick={() => void confirm()} disabled={sending}>
-            {sending ? 'Оформляю…' : 'Подтвердить'}
+          <button type="button" className="btn btn-primary" onClick={onAddToCart}>
+            В корзину
           </button>
         </div>
       )}

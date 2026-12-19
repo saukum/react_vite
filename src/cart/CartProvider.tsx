@@ -25,6 +25,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
       total: subtotal + delivery,
       toFreeDelivery: count === 0 ? 0 : Math.max(0, FREE_DELIVERY_FROM - subtotal),
       add: (productId) => dispatch({ type: 'add', productId }),
+      addMany: (items) => dispatch({ type: 'addMany', items }),
       setQuantity: (productId, quantity) => dispatch({ type: 'setQuantity', productId, quantity }),
       remove: (productId) => dispatch({ type: 'remove', productId }),
       clear: () => dispatch({ type: 'clear' }),

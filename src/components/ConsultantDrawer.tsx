@@ -6,14 +6,16 @@ import { OrderDraftCard } from './OrderDraftCard.tsx'
 
 interface Props {
   chat: ConsultChat
+  /** Положить товары черновика в корзину; вызывающий открывает корзину. */
+  onAddToCart: (items: { productId: string; quantity: number }[]) => void
   onClose: () => void
 }
 
 const EXAMPLES = ['Что есть из шаров до 3000 ₸?', 'Подскажите подарок на Новый год', 'Какие у вас наборы?']
 
 /** Панель только показывает разговор; он хранится выше (useConsultChat), поэтому при закрытии не теряется. */
-export function ConsultantDrawer({ chat, onClose }: Props) {
-  const { messages, loading, error, ask, reset } = chat
+export function ConsultantDrawer({ chat, onAddToCart, onClose }: Props) {
+  const { messages, loading, error, ask, reset, setDraftStatus } = chat
   const [question, setQuestion] = useState('')
   const panelRef = useRef<HTMLElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
@@ -36,7 +38,7 @@ export function ConsultantDrawer({ chat, onClose }: Props) {
     if (thread) thread.scrollTop = thread.scrollHeight
   }, [messages, loading, error])
 
-  // Только последний черновик можно подтвердить: прежние уже заменены новым.
+  // В корзину можно добавить только последний черновик: прежние уже заменены новым.
   const lastDraftId = messages.findLast((m) => m.role === 'assistant' && m.draft)?.id
 
   const trimmed = question.trim()
@@ -89,7 +91,7 @@ export function ConsultantDrawer({ chat, onClose }: Props) {
           <div className="consult-thread" ref={threadRef} role="log" aria-live="polite" aria-busy={loading}>
             {messages.length === 0 && !loading && !error && (
               <div className="consult-empty">
-                <p className="muted">Спросите про товары, доставку или закажите прямо здесь. Консультант помнит ваш разговор.</p>
+                <p className="muted">Спросите про товары, доставку или соберите заказ: консультант положит его в корзину. Он помнит ваш разговор.</p>
                 <div className="chips consult-examples" role="group" aria-label="Примеры вопросов">
                   {EXAMPLES.map((text) => (
                     <button key={text} type="button" className="chip" onClick={() => void send(text)}>
@@ -110,7 +112,19 @@ export function ConsultantDrawer({ chat, onClose }: Props) {
                   <section className="consult-answer" aria-label="Ответ консультанта">
                     <p>{m.content}</p>
                   </section>
-                  {m.draft && <OrderDraftCard draft={m.draft} superseded={m.id !== lastDraftId} />}
+                  {m.draft && (
+                    <OrderDraftCard
+                      draft={m.draft}
+                      status={m.draftStatus}
+                      superseded={m.id !== lastDraftId}
+                      onCancel={() => setDraftStatus(m.id, 'cancelled')}
+                      onAddToCart={() => {
+                        const items = m.draft!.lines.map(({ id, quantity }) => ({ productId: id, quantity }))
+                        setDraftStatus(m.id, 'added')
+                        onAddToCart(items)
+                      }}
+                    />
+                  )}
                   <section className="consult-log" aria-label="Журнал вызовов функций">
                     <h3>Журнал</h3>
                     {m.calls.length === 0 ? (

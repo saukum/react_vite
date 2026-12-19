@@ -4,6 +4,7 @@ import {
   type ChatEntry,
   type ChatTurn,
   type ConsultError,
+  type DraftStatus,
   type ConsultRequest,
   type ConsultResponse,
 } from '../consult-types.ts'
@@ -87,6 +88,14 @@ export function useConsultChat() {
     [commit],
   )
 
+  /** Запоминает, что покупатель сделал с черновиком этого ответа. */
+  const setDraftStatus = useCallback(
+    (id: number, status: DraftStatus) => {
+      commit(messagesRef.current.map((m) => (m.id === id && m.role === 'assistant' ? { ...m, draftStatus: status } : m)))
+    },
+    [commit],
+  )
+
   /** Начать разговор заново: забыть всё, что было, и отменить ответ, который ещё ждём. */
   const reset = useCallback(() => {
     abortRef.current?.abort()
@@ -96,7 +105,7 @@ export function useConsultChat() {
     setError('')
   }, [commit])
 
-  return { messages, loading, error, ask, reset }
+  return { messages, loading, error, ask, reset, setDraftStatus }
 }
 
 export type ConsultChat = ReturnType<typeof useConsultChat>

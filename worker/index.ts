@@ -4,11 +4,9 @@ import {
   MAX_QUESTION_LENGTH,
   type ChatToolCall,
   type ChatTurn,
-  type ConfirmOrderResponse,
   type ConsultError,
 } from '../src/consult-types.ts'
 import { consult } from './consultant.ts'
-import { newOrderNumber, rebuildDraft } from './orders.ts'
 
 /** Вопрос до 500 символов плюс история до 12 реплик по 3000 символов — с запасом на экранирование. */
 const MAX_BODY_CHARS = 64 * 1024
@@ -104,36 +102,10 @@ async function handleConsult(request: Request, env: Env): Promise<Response> {
   }
 }
 
-/**
- * Подтверждение заказа. Это единственное место, где заказ «создаётся»; у модели сюда доступа нет.
- * Сайт присылает только id и количество, товары и сумма проверяются и считаются заново.
- * В базу ничего не пишется: возвращаем номер и итог.
- */
-async function handleConfirmOrder(request: Request): Promise<Response> {
-  if (request.method !== 'POST') return fail('Метод не поддерживается: нужен POST.', 405)
-
-  const text = await request.text()
-  if (text.length > MAX_BODY_CHARS) return fail('Слишком большой запрос.', 413)
-
-  let body: unknown
-  try {
-    body = JSON.parse(text)
-  } catch {
-    return fail('Тело запроса должно быть JSON.', 400)
-  }
-
-  const items = typeof body === 'object' && body !== null ? (body as { items?: unknown }).items : undefined
-  const rebuilt = rebuildDraft(items)
-  if (!rebuilt.ok) return fail(rebuilt.error, 400)
-
-  return json({ orderNumber: newOrderNumber(), order: rebuilt.draft } satisfies ConfirmOrderResponse)
-}
-
 export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url)
     if (pathname === '/api/consult') return handleConsult(request, env)
-    if (pathname === '/api/order/confirm') return handleConfirmOrder(request)
     if (pathname.startsWith('/api/')) return fail('Не найдено.', 404)
     // Остальное отдаёт сайт (статика); сюда эти запросы обычно не доходят.
     return new Response('Not found', { status: 404 })

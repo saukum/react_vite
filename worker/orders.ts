@@ -79,25 +79,3 @@ export function buildDraft(items: { name: string; quantity: unknown }[]): OrderR
   }
   return merge(entries)
 }
-
-/** Подтверждение: сайт прислал только id и количество. Всё проверяем и считаем заново. */
-export function rebuildDraft(raw: unknown): OrderResult {
-  if (!Array.isArray(raw) || raw.length === 0) return { ok: false, error: 'В заказе нет товаров.' }
-  if (raw.length > MAX_LINES) return { ok: false, error: `В заказе не больше ${MAX_LINES} разных товаров.` }
-  const entries: { product: Product; quantity: number }[] = []
-  for (const item of raw) {
-    const { id, quantity: rawQuantity } = (typeof item === 'object' && item !== null ? item : {}) as { id?: unknown; quantity?: unknown }
-    const product = typeof id === 'string' ? products.find((p) => p.id === id) : undefined
-    if (!product) return { ok: false, error: 'Одного из товаров нет в каталоге. Соберите заказ заново.' }
-    const quantity = readQuantity(rawQuantity)
-    if (quantity === undefined) return { ok: false, error: `Количество товара «${product.name}» должно быть целым числом от ${MIN_QUANTITY} до ${MAX_QUANTITY}.` }
-    entries.push({ product, quantity })
-  }
-  return merge(entries)
-}
-
-/** Номер принятого заказа. Нигде не сохраняется. */
-export function newOrderNumber(): string {
-  const [n] = crypto.getRandomValues(new Uint32Array(1))
-  return `СН-${String(n! % 1_000_000).padStart(6, '0')}`
-}

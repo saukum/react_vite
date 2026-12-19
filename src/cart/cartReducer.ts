@@ -5,6 +5,7 @@ export const MAX_PER_LINE = 20
 
 export type CartAction =
   | { type: 'add'; productId: string }
+  | { type: 'addMany'; items: { productId: string; quantity: number }[] }
   | { type: 'setQuantity'; productId: string; quantity: number }
   | { type: 'remove'; productId: string }
   | { type: 'clear' }
@@ -19,6 +20,17 @@ export function cartReducer(state: CartLine[], action: CartAction): CartLine[] {
           ? { ...l, quantity: Math.min(MAX_PER_LINE, l.quantity + 1) }
           : l,
       )
+    }
+    case 'addMany': {
+      // Позиции из черновика консультанта: прибавляем к тому, что уже в корзине, но не больше MAX_PER_LINE на товар.
+      let next = state
+      for (const { productId, quantity } of action.items) {
+        if (!getProduct(productId) || !Number.isInteger(quantity) || quantity < 1) continue
+        const existing = next.find((l) => l.productId === productId)
+        const total = Math.min(MAX_PER_LINE, (existing?.quantity ?? 0) + quantity)
+        next = existing ? next.map((l) => (l.productId === productId ? { ...l, quantity: total } : l)) : [...next, { productId, quantity: total }]
+      }
+      return next
     }
     case 'setQuantity': {
       if (action.quantity <= 0) return state.filter((l) => l.productId !== action.productId)

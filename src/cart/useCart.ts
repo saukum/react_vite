@@ -16,6 +16,8 @@ export interface CartValue {
   /** Сколько не хватает до бесплатной доставки (0, если уже хватает или корзина пуста). */
   toFreeDelivery: number
   add: (productId: string) => void
+  /** Добавляет сразу несколько товаров (черновик консультанта); количество прибавляется к уже лежащему в корзине. */
+  addMany: (items: { productId: string; quantity: number }[]) => void
   setQuantity: (productId: string, quantity: number) => void
   remove: (productId: string) => void
   clear: () => void

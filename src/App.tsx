@@ -23,7 +23,7 @@ const SORTS: Record<SortKey, string> = {
 }
 
 function Shop() {
-  const { count, total } = useCart()
+  const { count, total, addMany } = useCart()
   const { theme, toggle: toggleTheme } = useTheme()
   const [cartOpen, setCartOpen] = useState(false)
   const [consultOpen, setConsultOpen] = useState(false)
@@ -39,6 +39,12 @@ function Shop() {
   const closeCart = useCallback(() => setCartOpen(false), [])
   const openConsult = useCallback(() => setConsultOpen(true), [])
   const closeConsult = useCallback(() => setConsultOpen(false), [])
+  /** «В корзину» в чате: кладём товары, прячем консультанта (разговор остаётся) и показываем корзину для оформления. */
+  const addFromConsultant = (items: { productId: string; quantity: number }[]) => {
+    addMany(items)
+    setConsultOpen(false)
+    setCartOpen(true)
+  }
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -249,7 +255,7 @@ function Shop() {
       </div>
 
       {cartOpen && <CartDrawer onClose={closeCart} />}
-      {consultOpen && <ConsultantDrawer chat={consultChat} onClose={closeConsult} />}
+      {consultOpen && <ConsultantDrawer chat={consultChat} onAddToCart={addFromConsultant} onClose={closeConsult} />}
     </>
   )
 }

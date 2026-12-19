@@ -64,7 +64,7 @@ export interface OrderLine {
   total_kzt: number
 }
 
-/** Черновик заказа: ещё не оформлен, ждёт нажатия «Подтвердить». */
+/** Черновик заказа: ещё не в корзине, ждёт нажатия «В корзину». */
 export interface OrderDraft {
   lines: OrderLine[]
   total_kzt: number
@@ -78,20 +78,13 @@ export interface ConsultResponse {
   draft?: OrderDraft
 }
 
+/** Что покупатель сделал с черновиком. Хранится в разговоре, чтобы после закрытия панели товары не добавились повторно. */
+export type DraftStatus = 'added' | 'cancelled'
+
 /** Запись разговора на сайте: реплика покупателя или ответ консультанта вместе с журналом и черновиком. */
 export type ChatEntry =
   | { id: number; role: 'user'; content: string }
-  | { id: number; role: 'assistant'; content: string; calls: ToolCallLog[]; draft?: OrderDraft }
-
-/** Запрос подтверждения: только id и количество, цен и суммы сайт не присылает. */
-export interface ConfirmOrderRequest {
-  items: { id: string; quantity: number }[]
-}
-
-export interface ConfirmOrderResponse {
-  orderNumber: string
-  order: OrderDraft
-}
+  | { id: number; role: 'assistant'; content: string; calls: ToolCallLog[]; draft?: OrderDraft; draftStatus?: DraftStatus }
 
 export interface ConsultError {
   error: string
