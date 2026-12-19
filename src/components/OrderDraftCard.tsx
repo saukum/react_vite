@@ -4,6 +4,8 @@ import { formatPrice } from '../format.ts'
 
 interface Props {
   draft: OrderDraft
+  /** В разговоре появился более новый черновик: этот подтвердить уже нельзя. */
+  superseded?: boolean
 }
 
 type Stage =
@@ -13,7 +15,7 @@ type Stage =
   | { name: 'done'; orderNumber: string; order: OrderDraft }
 
 /** Карточка черновика. Заказ создаётся только кнопкой «Подтвердить»: она шлёт отдельный запрос, а не вопрос модели. */
-export function OrderDraftCard({ draft }: Props) {
+export function OrderDraftCard({ draft, superseded = false }: Props) {
   const [stage, setStage] = useState<Stage>({ name: 'draft' })
   const [error, setError] = useState('')
 
@@ -88,7 +90,9 @@ export function OrderDraftCard({ draft }: Props) {
 
       {error && <p className="notice notice-error">{error}</p>}
 
-      {!done && (
+      {!done && superseded && <p className="order-state muted">Заменён новым черновиком ниже. Этот не оформлен.</p>}
+
+      {!done && !superseded && (
         <div className="order-actions">
           <button type="button" className="btn" onClick={() => setStage({ name: 'cancelled' })} disabled={sending}>
             Отменить

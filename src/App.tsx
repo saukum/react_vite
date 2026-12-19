@@ -3,6 +3,7 @@ import { CartProvider } from './cart/CartProvider.tsx'
 import { useCart } from './cart/useCart.ts'
 import { CartDrawer } from './components/CartDrawer.tsx'
 import { ConsultantDrawer } from './components/ConsultantDrawer.tsx'
+import { useConsultChat } from './consult/useConsultChat.ts'
 import { CartIcon, ChatIcon, GiftIcon, LogoMark, ReturnIcon, SearchIcon, TruckIcon } from './components/Icons.tsx'
 import { ProductCard } from './components/ProductCard.tsx'
 import { ThemeToggle } from './components/ThemeToggle.tsx'
@@ -26,6 +27,8 @@ function Shop() {
   const { theme, toggle: toggleTheme } = useTheme()
   const [cartOpen, setCartOpen] = useState(false)
   const [consultOpen, setConsultOpen] = useState(false)
+  // Разговор живёт здесь, чтобы консультант помнил его после закрытия панели.
+  const consultChat = useConsultChat()
   const [category, setCategory] = useState<Category | 'all'>('all')
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<SortKey>('popular')
@@ -246,7 +249,7 @@ function Shop() {
       </div>
 
       {cartOpen && <CartDrawer onClose={closeCart} />}
-      {consultOpen && <ConsultantDrawer onClose={closeConsult} />}
+      {consultOpen && <ConsultantDrawer chat={consultChat} onClose={closeConsult} />}
     </>
   )
 }

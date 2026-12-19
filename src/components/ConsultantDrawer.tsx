@@ -1,28 +1,23 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
-import {
-  MAX_QUESTION_LENGTH,
-  type ConsultError,
-  type ConsultResponse,
-} from '../consult-types.ts'
+import { MAX_QUESTION_LENGTH } from '../consult-types.ts'
+import type { ConsultChat } from '../consult/useConsultChat.ts'
 import { CloseIcon } from './Icons.tsx'
 import { OrderDraftCard } from './OrderDraftCard.tsx'
 
 interface Props {
+  chat: ConsultChat
   onClose: () => void
 }
 
 const EXAMPLES = ['Что есть из шаров до 3000 ₸?', 'Подскажите подарок на Новый год', 'Какие у вас наборы?']
 
-/** Рендерится только пока панель открыта, поэтому вопрос и ответ сбрасываются при закрытии. */
-export function ConsultantDrawer({ onClose }: Props) {
+/** Панель только показывает разговор; он хранится выше (useConsultChat), поэтому при закрытии не теряется. */
+export function ConsultantDrawer({ chat, onClose }: Props) {
+  const { messages, loading, error, ask, reset } = chat
   const [question, setQuestion] = useState('')
-  const [loading, setLoading] = useState(false)
-  const [result, setResult] = useState<ConsultResponse | null>(null)
-  const [error, setError] = useState('')
-  const [runId, setRunId] = useState(0)
   const panelRef = useRef<HTMLElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
-  const abortRef = useRef<AbortController | null>(null)
+  const threadRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => e.key === 'Escape' && onClose()
@@ -32,55 +27,39 @@ export function ConsultantDrawer({ onClose }: Props) {
     return () => {
       document.removeEventListener('keydown', onKey)
       document.body.style.overflow = ''
-      abortRef.current?.abort()
     }
   }, [onClose])
+
+  // К новому сообщению (и при открытии панели) прокручиваем ленту вниз.
+  useEffect(() => {
+    const thread = threadRef.current
+    if (thread) thread.scrollTop = thread.scrollHeight
+  }, [messages, loading, error])
+
+  // Только последний черновик можно подтвердить: прежние уже заменены новым.
+  const lastDraftId = messages.findLast((m) => m.role === 'assistant' && m.draft)?.id
 
   const trimmed = question.trim()
   const canSend = trimmed !== '' && !loading
 
-  async function ask(text: string) {
+  async function send(text: string) {
     const q = text.trim()
     if (q === '' || loading) return
-    abortRef.current?.abort()
-    const controller = new AbortController()
-    abortRef.current = controller
-
-    setLoading(true)
-    setError('')
-    setResult(null)
-    try {
-      const response = await fetch('/api/consult', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question: q }),
-        signal: controller.signal,
-      })
-      const data: unknown = await response.json().catch(() => null)
-      if (!response.ok) {
-        setError((data as ConsultError | null)?.error ?? 'Не удалось получить ответ. Попробуйте позже.')
-      } else {
-        setResult(data as ConsultResponse)
-        setRunId((id) => id + 1)
-      }
-    } catch (err) {
-      if (controller.signal.aborted) return
-      console.error(err)
-      setError('Нет связи с консультантом. Проверьте интернет и попробуйте ещё раз.')
-    } finally {
-      if (abortRef.current === controller) setLoading(false)
-    }
+    setQuestion('')
+    const answered = await ask(q)
+    // Не вышло — возвращаем текст в поле, если там ничего не набрано заново.
+    if (!answered) setQuestion((current) => (current === '' ? q : current))
   }
 
   function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
-    void ask(question)
+    void send(question)
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
       e.preventDefault()
-      void ask(question)
+      void send(question)
     }
   }
 
@@ -96,20 +75,82 @@ export function ConsultantDrawer({ onClose }: Props) {
       >
         <header className="drawer-head">
           <h2 id="consult-title">Консультант</h2>
+          {messages.length > 0 && (
+            <button type="button" className="btn consult-reset" onClick={reset}>
+              Новый разговор
+            </button>
+          )}
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Закрыть">
             <CloseIcon />
           </button>
         </header>
 
         <div className="consult-body">
+          <div className="consult-thread" ref={threadRef} role="log" aria-live="polite" aria-busy={loading}>
+            {messages.length === 0 && !loading && !error && (
+              <div className="consult-empty">
+                <p className="muted">Спросите про товары, доставку или закажите прямо здесь. Консультант помнит ваш разговор.</p>
+                <div className="chips consult-examples" role="group" aria-label="Примеры вопросов">
+                  {EXAMPLES.map((text) => (
+                    <button key={text} type="button" className="chip" onClick={() => void send(text)}>
+                      {text}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {messages.map((m) =>
+              m.role === 'user' ? (
+                <p key={m.id} className="consult-question">
+                  {m.content}
+                </p>
+              ) : (
+                <div key={m.id} className="consult-turn">
+                  <section className="consult-answer" aria-label="Ответ консультанта">
+                    <p>{m.content}</p>
+                  </section>
+                  {m.draft && <OrderDraftCard draft={m.draft} superseded={m.id !== lastDraftId} />}
+                  <section className="consult-log" aria-label="Журнал вызовов функций">
+                    <h3>Журнал</h3>
+                    {m.calls.length === 0 ? (
+                      <p className="log-none">без функции</p>
+                    ) : (
+                      <ol>
+                        {m.calls.map((call, i) => (
+                          <li key={i} className={call.status === 'ok' ? undefined : 'log-bad'}>
+                            <code>
+                              {call.name}({Object.keys(call.arguments).length === 0 ? '{}' : JSON.stringify(call.arguments)})
+                            </code>
+                            {call.rawArguments !== undefined && (
+                              <span className="log-raw">
+                                получено: <code>{call.rawArguments === '' ? '(пусто)' : call.rawArguments}</code> — не JSON, заменено на {'{}'}
+                              </span>
+                            )}
+                            <span>{call.result}</span>
+                          </li>
+                        ))}
+                      </ol>
+                    )}
+                  </section>
+                </div>
+              ),
+            )}
+
+            {loading && <p className="muted consult-thinking">Консультант смотрит каталог…</p>}
+            {error && <p className="notice notice-error">{error}</p>}
+          </div>
+
           <form className="consult-form" onSubmit={onSubmit}>
-            <label htmlFor="consult-question">Ваш вопрос</label>
+            <label htmlFor="consult-question" className="sr-only">
+              Ваш вопрос
+            </label>
             <textarea
               id="consult-question"
               ref={inputRef}
-              rows={3}
+              rows={2}
               maxLength={MAX_QUESTION_LENGTH}
-              placeholder="Например: что подарить ребёнку до 5000 ₸?"
+              placeholder={messages.length === 0 ? 'Например: что подарить ребёнку до 5000 ₸?' : 'Ваш ответ или следующий вопрос'}
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
               onKeyDown={onKeyDown}
@@ -123,60 +164,6 @@ export function ConsultantDrawer({ onClose }: Props) {
               </button>
             </div>
           </form>
-
-          {result === null && !loading && !error && (
-            <div className="chips consult-examples" role="group" aria-label="Примеры вопросов">
-              {EXAMPLES.map((text) => (
-                <button
-                  key={text}
-                  type="button"
-                  className="chip"
-                  onClick={() => {
-                    setQuestion(text)
-                    void ask(text)
-                  }}
-                >
-                  {text}
-                </button>
-              ))}
-            </div>
-          )}
-
-          <div className="consult-result" role="status" aria-live="polite" aria-busy={loading}>
-            {loading && <p className="muted consult-thinking">Консультант смотрит каталог…</p>}
-            {error && <p className="notice notice-error">{error}</p>}
-            {result && (
-              <>
-                <section className="consult-answer" aria-label="Ответ консультанта">
-                  <p>{result.answer}</p>
-                </section>
-                {/* key: на новый ответ карточка создаётся заново, прежнее подтверждение к нему не переходит. */}
-                {result.draft && <OrderDraftCard key={runId} draft={result.draft} />}
-                <section className="consult-log" aria-label="Журнал вызовов функций">
-                  <h3>Журнал</h3>
-                  {result.calls.length === 0 ? (
-                    <p className="log-none">без функции</p>
-                  ) : (
-                    <ol>
-                      {result.calls.map((call, i) => (
-                        <li key={i} className={call.status === 'ok' ? undefined : 'log-bad'}>
-                          <code>
-                            {call.name}({Object.keys(call.arguments).length === 0 ? '{}' : JSON.stringify(call.arguments)})
-                          </code>
-                          {call.rawArguments !== undefined && (
-                            <span className="log-raw">
-                              получено: <code>{call.rawArguments === '' ? '(пусто)' : call.rawArguments}</code> — не JSON, заменено на {'{}'}
-                            </span>
-                          )}
-                          <span>{call.result}</span>
-                        </li>
-                      ))}
-                    </ol>
-                  )}
-                </section>
-              </>
-            )}
-          </div>
         </div>
       </aside>
     </div>

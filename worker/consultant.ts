@@ -1,4 +1,4 @@
-import type { ConsultResponse, OrderDraft, ToolCallLog, ToolCallStatus } from '../src/consult-types.ts'
+import type { ChatTurn, ConsultResponse, OrderDraft, ToolCallLog, ToolCallStatus } from '../src/consult-types.ts'
 import { formatPrice, plural } from '../src/format.ts'
 import { findProducts } from './catalog.ts'
 import { calcDelivery } from './delivery.ts'
@@ -35,7 +35,11 @@ const SYSTEM_PROMPT = `Ты — консультант интернет-мага
 - Данных об остатках на складе нет: о наличии говори только, что товар есть в каталоге.
 - На приветствие просто поздоровайся и спроси, чем помочь, функцию не вызывай.
 - Отвечай только про товары магазина; на посторонние темы вежливо откажись.
-- Пиши обычным текстом, без Markdown и таблиц.`
+- Пиши обычным текстом, без Markdown и таблиц.
+
+Память разговора:
+- Перед новым вопросом идут прошлые реплики этого разговора. Учитывай их: «а подешевле», «этот», «первый», «туда», «ещё два» относятся к тому, о чём вы уже говорили; город, бюджет и выбор покупателя из прошлых реплик спрашивать заново не нужно.
+- В истории видны и прошлые вызовы функций с результатами. Но на новый вопрос о другом городе, другом бюджете или другой категории вызывай функцию заново, даже если уже вызывал её раньше: цены и сроки для нового вопроса из прошлых ответов не переписывай и не угадывай.`
 
 interface ModelToolCall {
   id: string
@@ -205,9 +209,47 @@ function runToolCall(call: ModelToolCall): HandledCall {
   }
 }
 
-export async function consult(ai: Ai, question: string): Promise<ConsultResponse> {
+/**
+ * Прошлые реплики в том виде, как модель их видела бы в живом разговоре: вопрос, вызовы функций, их результаты, ответ.
+ * Вызовы присылает сайт, поэтому они проходят ту же проверку, что и вызовы модели, а результаты считаются заново по каталогу.
+ * Неудачные и неизвестные вызовы пропускаются.
+ */
+function historyMessages(history: ChatTurn[]): Message[] {
+  const messages: Message[] = []
+  history.forEach((turn, turnIndex) => {
+    if (turn.role === 'user') {
+      messages.push({ role: 'user', content: turn.content })
+      return
+    }
+    const handled = (turn.calls ?? [])
+      .slice(0, MAX_CALLS_PER_ROUND)
+      .map((past, i) => {
+        const call: ModelToolCall = { id: `history_${turnIndex}_${i}`, name: past.name, arguments: past.arguments }
+        return { call, ...runToolCall(call) }
+      })
+      .filter(({ log }) => log.status === 'ok')
+
+    if (handled.length > 0) {
+      messages.push({
+        role: 'assistant',
+        content: null,
+        tool_calls: handled.map(({ call, sentArguments }) => ({
+          id: call.id,
+          type: 'function',
+          function: { name: call.name, arguments: sentArguments },
+        })),
+      })
+      for (const { reply } of handled) messages.push(reply)
+    }
+    messages.push({ role: 'assistant', content: turn.content })
+  })
+  return messages
+}
+
+export async function consult(ai: Ai, question: string, history: ChatTurn[] = []): Promise<ConsultResponse> {
   const messages: Message[] = [
     { role: 'system', content: SYSTEM_PROMPT },
+    ...historyMessages(history),
     { role: 'user', content: question },
   ]
   const calls: ToolCallLog[] = []

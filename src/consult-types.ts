@@ -2,8 +2,32 @@
 
 export const MAX_QUESTION_LENGTH = 500
 
+/** Сколько последних реплик (вопросов и ответов вместе) уходит модели как память о разговоре. */
+export const MAX_HISTORY_MESSAGES = 12
+/** Длиннее реплика в историю не попадает целиком: ответ модели ограничен ~800 токенами. */
+export const MAX_HISTORY_CHARS = 3000
+
+/** Вызов функции, который консультант сделал в прошлом ответе. Результата здесь нет: сервер считает его заново. */
+export interface ChatToolCall {
+  name: string
+  arguments: Record<string, unknown>
+}
+
+/**
+ * Одна реплика прошлого разговора. Без вызовов функций модель в длинном разговоре начинает отвечать по памяти
+ * и выдумывать цены, поэтому к ответу консультанта прилагаются его вызовы.
+ */
+export interface ChatTurn {
+  role: 'user' | 'assistant'
+  content: string
+  /** Только у ответов консультанта: какие функции он звал (удачные вызовы). */
+  calls?: ChatToolCall[]
+}
+
 export interface ConsultRequest {
   question: string
+  /** Прошлые реплики по порядку, самые старые первыми. Без них консультант отвечает на вопрос «с нуля». */
+  history?: ChatTurn[]
 }
 
 /** Как закончился вызов функции. */
@@ -53,6 +77,11 @@ export interface ConsultResponse {
   /** Черновик заказа, если модель вызвала prepare_order и проверка прошла. */
   draft?: OrderDraft
 }
+
+/** Запись разговора на сайте: реплика покупателя или ответ консультанта вместе с журналом и черновиком. */
+export type ChatEntry =
+  | { id: number; role: 'user'; content: string }
+  | { id: number; role: 'assistant'; content: string; calls: ToolCallLog[]; draft?: OrderDraft }
 
 /** Запрос подтверждения: только id и количество, цен и суммы сайт не присылает. */
 export interface ConfirmOrderRequest {
