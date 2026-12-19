@@ -1,8 +1,17 @@
-import type { ConsultResponse, ToolCallLog, ToolCallStatus } from '../src/consult-types.ts'
+import type { ConsultResponse, OrderDraft, ToolCallLog, ToolCallStatus } from '../src/consult-types.ts'
 import { formatPrice, plural } from '../src/format.ts'
 import { findProducts } from './catalog.ts'
 import { calcDelivery } from './delivery.ts'
-import { CALC_DELIVERY, FIND_PRODUCTS, parseCalcDeliveryArguments, parseFindProductsArguments, tools } from './tools.ts'
+import { buildDraft } from './orders.ts'
+import {
+  CALC_DELIVERY,
+  FIND_PRODUCTS,
+  PREPARE_ORDER,
+  parseCalcDeliveryArguments,
+  parseFindProductsArguments,
+  parsePrepareOrderArguments,
+  tools,
+} from './tools.ts'
 
 /** Только эта модель: часть моделей Workers AI платные. */
 export const MODEL = '@cf/google/gemma-4-26b-a4b-it'
@@ -19,6 +28,9 @@ const SYSTEM_PROMPT = `Ты — консультант интернет-мага
 - Цены называй в тенге (₸), как их вернула функция.
 - Стоимость и сроки доставки бери ТОЛЬКО из результата функции ${CALC_DELIVERY}. Если покупатель не назвал город, спроси город и не угадывай. Как только город известен, сразу вызывай функцию: сумма заказа необязательна, её не требуй. Название города передавай как написал покупатель, даже если не уверен, что мы туда доставляем: список городов проверяет сама функция.
 - Если вопрос и про товары, и про доставку, вызови обе функции.
+- Когда покупатель хочет заказать или купить, вызывай ${PREPARE_ORDER}. Названия бери точно из результата ${FIND_PRODUCTS}, количество — как назвал покупатель; если количество не названо, спроси. Если покупатель назвал не товары, а критерии (бюджет, категорию, повод), сначала вызови ${FIND_PRODUCTS}, выбери подходящие товары и передай их в ${PREPARE_ORDER}. Цены и сумму в ${PREPARE_ORDER} не передавай: их считает код.
+- ${PREPARE_ORDER} только готовит черновик. Заказ оформляет сам покупатель кнопкой «Подтвердить» под твоим ответом на сайте; функции подтверждения у тебя нет. Никогда не говори, что заказ оформлен, принят, создан или отправлен. Скажи только, что черновик готов, назови сумму из результата функции и попроси проверить его и нажать «Подтвердить» или «Отменить».
+- Если ${PREPARE_ORDER} вернула ошибку, черновика нет: объясни покупателю, что не так, и уточни название или количество (количество — целое число от 1 до 20).
 - Если функция ничего не нашла или не знает город, так и скажи покупателю и предложи изменить категорию или бюджет.
 - Данных об остатках на складе нет: о наличии говори только, что товар есть в каталоге.
 - На приветствие просто поздоровайся и спроси, чем помочь, функцию не вызывай.
@@ -80,6 +92,8 @@ interface HandledCall {
   /** Аргументы, которые уходят обратно модели в истории. Нечитаемую строку не возвращаем: там {}. */
   sentArguments: string
   reply: Message
+  /** Черновик заказа, если вызов был prepare_order и проверка прошла. */
+  draft?: OrderDraft
 }
 
 /** Ответ на вызов, который не удалось выполнить: модель получает ошибку, журнал — запись с ошибкой. */
@@ -143,6 +157,35 @@ function calcDeliveryCall(call: ModelToolCall): HandledCall {
   }
 }
 
+/** Только готовит черновик. Заказ не создаётся: его оформляет отдельный запрос с сайта после «Подтвердить». */
+function prepareOrderCall(call: ModelToolCall): HandledCall {
+  const parsed = parsePrepareOrderArguments(call.arguments)
+  if (parsed.status !== 'ok') return failed(call, parsed.status, parsed.args, parsed.error, parsed.raw)
+
+  const built = buildDraft(parsed.value.items)
+  if (!built.ok) return failed(call, 'bad_args', parsed.args, built.error)
+
+  const { draft } = built
+  const count = draft.lines.length
+  return {
+    log: {
+      name: call.name,
+      arguments: parsed.args,
+      status: 'ok',
+      result: `код подготовил черновик: ${count} ${plural(count, ['позиция', 'позиции', 'позиций'])}, ${formatPrice(draft.total_kzt)} (заказ не оформлен)`,
+    },
+    sentArguments: JSON.stringify(parsed.args),
+    draft,
+    reply: toolMessage(call.id, {
+      status: 'draft_ready',
+      order_created: false,
+      items: draft.lines.map(({ name, quantity, price_kzt, total_kzt }) => ({ name, quantity, price_kzt, total_kzt })),
+      total_kzt: draft.total_kzt,
+      note: 'Черновик показан покупателю на сайте с кнопками «Подтвердить» и «Отменить». Заказ НЕ оформлен. Скажи, что черновик готов, и попроси покупателя проверить его и нажать «Подтвердить».',
+    }),
+  }
+}
+
 /** Выполняет один запрошенный моделью вызов. Всё, что пришло от модели, проверяется здесь. */
 function runToolCall(call: ModelToolCall): HandledCall {
   switch (call.name) {
@@ -150,8 +193,15 @@ function runToolCall(call: ModelToolCall): HandledCall {
       return findProductsCall(call)
     case CALC_DELIVERY:
       return calcDeliveryCall(call)
+    case PREPARE_ORDER:
+      return prepareOrderCall(call)
     default:
-      return failed(call, 'unknown_function', {}, `Функции «${call.name.slice(0, 60)}» не существует. Доступны: ${FIND_PRODUCTS}, ${CALC_DELIVERY}.`)
+      return failed(
+        call,
+        'unknown_function',
+        {},
+        `Функции «${call.name.slice(0, 60)}» не существует. Доступны: ${FIND_PRODUCTS}, ${CALC_DELIVERY}, ${PREPARE_ORDER}.`,
+      )
   }
 }
 
@@ -161,6 +211,8 @@ export async function consult(ai: Ai, question: string): Promise<ConsultResponse
     { role: 'user', content: question },
   ]
   const calls: ToolCallLog[] = []
+  /** Последний успешный черновик: на сайт уходит он. */
+  let draft: OrderDraft | undefined
 
   for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
     // В последнем раунде функции не даём: нужен ответ покупателю.
@@ -180,6 +232,7 @@ export async function consult(ai: Ai, question: string): Promise<ConsultResponse
       return {
         answer: turn.content || 'Не получилось сформулировать ответ. Попробуйте переспросить.',
         calls,
+        ...(draft && { draft }),
       }
     }
 
@@ -194,12 +247,14 @@ export async function consult(ai: Ai, question: string): Promise<ConsultResponse
         function: { name: call.name, arguments: sentArguments },
       })),
     })
-    for (const { log, reply } of handled) {
+    for (const { log, reply, draft: prepared } of handled) {
       calls.push(log)
       messages.push(reply)
+      // Неудачный prepare_order отменяет прежний черновик: иначе карточка разойдётся с ответом модели.
+      if (log.name === PREPARE_ORDER) draft = prepared
     }
   }
 
   // Недостижимо: последний раунд всегда возвращает ответ выше.
-  return { answer: 'Не получилось сформулировать ответ. Попробуйте переспросить.', calls }
+  return { answer: 'Не получилось сформулировать ответ. Попробуйте переспросить.', calls, ...(draft && { draft }) }
 }

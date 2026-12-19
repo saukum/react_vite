@@ -31,10 +31,37 @@ export interface ToolCallLog {
   error?: string
 }
 
+/** Одна строка заказа. Название и цены взяты из каталога на сервере, не от модели. */
+export interface OrderLine {
+  id: string
+  name: string
+  quantity: number
+  price_kzt: number
+  total_kzt: number
+}
+
+/** Черновик заказа: ещё не оформлен, ждёт нажатия «Подтвердить». */
+export interface OrderDraft {
+  lines: OrderLine[]
+  total_kzt: number
+}
+
 export interface ConsultResponse {
   answer: string
   /** Пустой массив — модель не вызывала функцию («без функции»). */
   calls: ToolCallLog[]
+  /** Черновик заказа, если модель вызвала prepare_order и проверка прошла. */
+  draft?: OrderDraft
+}
+
+/** Запрос подтверждения: только id и количество, цен и суммы сайт не присылает. */
+export interface ConfirmOrderRequest {
+  items: { id: string; quantity: number }[]
+}
+
+export interface ConfirmOrderResponse {
+  orderNumber: string
+  order: OrderDraft
 }
 
 export interface ConsultError {

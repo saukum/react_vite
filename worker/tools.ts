@@ -4,6 +4,10 @@ import { CATEGORY_KEYS, isCategory, type FindProductsArgs } from './catalog.ts'
 
 export const FIND_PRODUCTS = 'find_products'
 export const CALC_DELIVERY = 'calc_delivery'
+export const PREPARE_ORDER = 'prepare_order'
+
+/** Описание функции — дословно из задания. */
+export const PREPARE_ORDER_DESCRIPTION = 'Собирать заказ по критериям клиента и собирать заказ'
 
 /** Описание функции — дословно из задания. */
 export const FIND_PRODUCTS_DESCRIPTION =
@@ -51,6 +55,31 @@ export const tools = [
           order_sum: { type: 'number', description: 'Сумма заказа в тенге (₸), если известна' },
         },
         required: ['city'],
+      },
+    },
+  },
+  {
+    type: 'function' as const,
+    function: {
+      name: PREPARE_ORDER,
+      description: PREPARE_ORDER_DESCRIPTION,
+      parameters: {
+        type: 'object',
+        properties: {
+          items: {
+            type: 'array',
+            description: 'Список товаров заказа. Цены и сумму не передавай: их считает код.',
+            items: {
+              type: 'object',
+              properties: {
+                name: { type: 'string', description: 'Точное название товара из каталога, например «Шар «Рубиновый глянец»»' },
+                quantity: { type: 'integer', description: 'Количество штук, целое число от 1 до 20' },
+              },
+              required: ['name', 'quantity'],
+            },
+          },
+        },
+        required: ['items'],
       },
     },
   },
@@ -131,6 +160,38 @@ export function parseFindProductsArguments(raw: unknown): ParsedArguments<FindPr
   if (price !== undefined) search.maxPrice = price
 
   return { status: 'ok', args: obj, value: search }
+}
+
+export interface PrepareOrderArgs {
+  items: { name: string; quantity: unknown }[]
+}
+
+/** Проверяет только форму списка. Есть ли товар в каталоге и подходит ли количество — решает код заказа. */
+export function parsePrepareOrderArguments(raw: unknown): ParsedArguments<PrepareOrderArgs> {
+  const read = readObject(raw)
+  if (!read.ok) return read.failure
+  const { obj } = read
+
+  let list: unknown = obj.items
+  // Модели иногда присылают массив строкой.
+  if (typeof list === 'string') {
+    try {
+      list = JSON.parse(list)
+    } catch {
+      list = undefined
+    }
+  }
+  const shapeError = 'items обязателен: непустой список объектов {"name": "название товара", "quantity": 2}.'
+  if (!Array.isArray(list) || list.length === 0) return { status: 'bad_args', args: obj, error: shapeError }
+
+  const items: PrepareOrderArgs['items'] = []
+  for (const entry of list) {
+    if (!isPlainObject(entry) || typeof entry.name !== 'string' || entry.name.length > 200) {
+      return { status: 'bad_args', args: obj, error: shapeError }
+    }
+    items.push({ name: entry.name, quantity: entry.quantity })
+  }
+  return { status: 'ok', args: obj, value: { items } }
 }
 
 export interface CalcDeliveryArgs {

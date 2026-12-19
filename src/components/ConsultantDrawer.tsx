@@ -5,6 +5,7 @@ import {
   type ConsultResponse,
 } from '../consult-types.ts'
 import { CloseIcon } from './Icons.tsx'
+import { OrderDraftCard } from './OrderDraftCard.tsx'
 
 interface Props {
   onClose: () => void
@@ -18,6 +19,7 @@ export function ConsultantDrawer({ onClose }: Props) {
   const [loading, setLoading] = useState(false)
   const [result, setResult] = useState<ConsultResponse | null>(null)
   const [error, setError] = useState('')
+  const [runId, setRunId] = useState(0)
   const panelRef = useRef<HTMLElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const abortRef = useRef<AbortController | null>(null)
@@ -59,6 +61,7 @@ export function ConsultantDrawer({ onClose }: Props) {
         setError((data as ConsultError | null)?.error ?? 'Не удалось получить ответ. Попробуйте позже.')
       } else {
         setResult(data as ConsultResponse)
+        setRunId((id) => id + 1)
       }
     } catch (err) {
       if (controller.signal.aborted) return
@@ -147,6 +150,8 @@ export function ConsultantDrawer({ onClose }: Props) {
                 <section className="consult-answer" aria-label="Ответ консультанта">
                   <p>{result.answer}</p>
                 </section>
+                {/* key: на новый ответ карточка создаётся заново, прежнее подтверждение к нему не переходит. */}
+                {result.draft && <OrderDraftCard key={runId} draft={result.draft} />}
                 <section className="consult-log" aria-label="Журнал вызовов функций">
                   <h3>Журнал</h3>
                   {result.calls.length === 0 ? (
