@@ -41,6 +41,17 @@ const SYSTEM_PROMPT = `Ты — консультант интернет-мага
 - Перед новым вопросом идут прошлые реплики этого разговора. Учитывай их: «а подешевле», «этот», «первый», «туда», «ещё два» относятся к тому, о чём вы уже говорили; город, бюджет и выбор покупателя из прошлых реплик спрашивать заново не нужно.
 - В истории видны и прошлые вызовы функций с результатами. Но на новый вопрос о другом городе, другом бюджете или другой категории вызывай функцию заново, даже если уже вызывал её раньше: цены и сроки для нового вопроса из прошлых ответов не переписывай и не угадывай.`
 
+const DRAFT_FALLBACK = 'Не получилось подготовить черновик заказа. Назовите, пожалуйста, товары и количество ещё раз.'
+
+/** Служебная подсказка модели, которая написала про черновик, не вызвав prepare_order. Покупатель её не видит. */
+const DRAFT_CORRECTION =
+  'Служебное сообщение магазина: ты написал, что черновик заказа готов, но функцию prepare_order не вызывал, поэтому черновика нет и сумма выдумана. Вызови prepare_order с товарами и количеством покупателя. Если данных не хватает, спроси их и не упоминай черновик.'
+
+/** Ответ говорит о готовом черновике. Если prepare_order при этом не вызывалась, черновика нет и текст выдуман. */
+export function claimsDraft(text: string): boolean {
+  return /черновик/i.test(text) && /(готов|подготов|собра|создан|подтверд)/i.test(text)
+}
+
 interface ModelToolCall {
   id: string
   name: string
@@ -255,6 +266,8 @@ export async function consult(ai: Ai, question: string, history: ChatTurn[] = []
   const calls: ToolCallLog[] = []
   /** Последний успешный черновик: на сайт уходит он. */
   let draft: OrderDraft | undefined
+  /** Один раз просим модель исправиться, если она описала несуществующий черновик. */
+  let corrected = false
 
   for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
     // В последнем раунде функции не даём: нужен ответ покупателю.
@@ -271,6 +284,13 @@ export async function consult(ai: Ai, question: string, history: ChatTurn[] = []
     const turn = readTurn(result)
 
     if (turn.toolCalls.length === 0 || !withTools) {
+      // Модель описала черновик, не вызвав prepare_order: показывать такой текст нельзя, карточки и кнопок за ним нет.
+      if (claimsDraft(turn.content) && !calls.some((c) => c.name === PREPARE_ORDER)) {
+        if (!withTools || corrected) return { answer: DRAFT_FALLBACK, calls }
+        corrected = true
+        messages.push({ role: 'assistant', content: turn.content }, { role: 'user', content: DRAFT_CORRECTION })
+        continue
+      }
       return {
         answer: turn.content || 'Не получилось сформулировать ответ. Попробуйте переспросить.',
         calls,
