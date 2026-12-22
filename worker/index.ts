@@ -7,6 +7,7 @@ import {
   type ConsultError,
 } from '../src/consult-types.ts'
 import { consult } from './consultant.ts'
+import { handleStudio } from './studio.ts'
 
 /** Вопрос до 500 символов плюс история до 12 реплик по 3000 символов — с запасом на экранирование. */
 const MAX_BODY_CHARS = 64 * 1024
@@ -106,6 +107,8 @@ export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url)
     if (pathname === '/api/consult') return handleConsult(request, env)
+    const studio = await handleStudio(request, env, pathname)
+    if (studio) return studio
     if (pathname.startsWith('/api/')) return fail('Не найдено.', 404)
     // Остальное отдаёт сайт (статика); сюда эти запросы обычно не доходят.
     return new Response('Not found', { status: 404 })

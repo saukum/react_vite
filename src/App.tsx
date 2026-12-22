@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CartProvider } from './cart/CartProvider.tsx'
 import { useCart } from './cart/useCart.ts'
 import { CartDrawer } from './components/CartDrawer.tsx'
@@ -10,6 +10,7 @@ import { ThemeToggle } from './components/ThemeToggle.tsx'
 import { FREE_DELIVERY_FROM, products } from './data/products.ts'
 import { formatPrice, plural } from './format.ts'
 import { useTheme } from './theme/useTheme.ts'
+import type { LivePhotosResponse } from './studio-types.ts'
 import { CATEGORIES, type Category } from './types.ts'
 import './App.css'
 
@@ -20,6 +21,24 @@ const SORTS: Record<SortKey, string> = {
   priceAsc: 'Сначала дешевле',
   priceDesc: 'Сначала дороже',
   rating: 'По рейтингу',
+}
+
+/** Фото, которые владелец заменил в «Фотостудии»: id товара → адрес. Не загрузились — остаются исходные. */
+function useLivePhotos(): Record<string, string> {
+  const [photos, setPhotos] = useState<Record<string, string>>({})
+  useEffect(() => {
+    const controller = new AbortController()
+    fetch('/api/photos', { signal: controller.signal })
+      .then((r) => (r.ok ? (r.json() as Promise<LivePhotosResponse>) : null))
+      .then((data) => {
+        if (!data || typeof data.photos !== 'object' || data.photos === null) return
+        // Принимаем только наши адреса /api/photo/…: чужой src на витрине не нужен.
+        setPhotos(Object.fromEntries(Object.entries(data.photos).filter(([, url]) => typeof url === 'string' && url.startsWith('/api/photo/'))))
+      })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [])
+  return photos
 }
 
 function Shop() {
@@ -33,6 +52,7 @@ function Shop() {
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<SortKey>('popular')
   const [announcement, setAnnouncement] = useState('')
+  const livePhotos = useLivePhotos()
   const catalogRef = useRef<HTMLElement>(null)
 
   const openCart = useCallback(() => setCartOpen(true), [])
@@ -46,9 +66,15 @@ function Shop() {
     setCartOpen(true)
   }
 
+  // Товары с фото из «Фотостудии» вместо исходных.
+  const shopProducts = useMemo(
+    () => products.map((p) => (livePhotos[p.id] ? { ...p, image: livePhotos[p.id] } : p)),
+    [livePhotos],
+  )
+
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase()
-    const list = products.filter(
+    const list = shopProducts.filter(
       (p) =>
         (category === 'all' || p.category === category) &&
         (q === '' || p.name.toLowerCase().includes(q) || p.description.toLowerCase().includes(q)),
@@ -63,7 +89,7 @@ function Shop() {
       case 'popular':
         return list.toSorted((a, b) => b.reviews - a.reviews)
     }
-  }, [category, query, sort])
+  }, [shopProducts, category, query, sort])
 
   const itemsLabel = (n: number) => `${n} ${plural(n, ['товар', 'товара', 'товаров'])}`
 

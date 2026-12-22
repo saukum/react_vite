@@ -1,0 +1,207 @@
+/* «Фотостудия»: страница владельца. Токены, кнопки и шапка — общие с магазином (App.css). */
+
+.studio {
+  padding-block: 24px 64px;
+}
+.studio h1 {
+  margin: 0 0 4px;
+  font-size: 1.75rem;
+  letter-spacing: -0.02em;
+}
+.studio-lead {
+  margin: 0 0 24px;
+}
+
+/* ---------- Вход ---------- */
+.studio-gate {
+  display: grid;
+  gap: 12px;
+  max-width: 380px;
+  margin: 48px auto 0;
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+}
+.studio-gate h1,
+.studio-gate p {
+  margin: 0;
+}
+.studio-gate label,
+.studio-form label {
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+.studio-gate input {
+  width: 100%;
+  min-height: 46px;
+  padding: 0 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  font-size: 1rem;
+}
+
+/* ---------- Раскладка: форма слева, результаты справа ---------- */
+.studio-grid {
+  display: grid;
+  gap: 24px;
+  align-items: start;
+}
+.studio-form {
+  display: grid;
+  gap: 16px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.field {
+  display: grid;
+  gap: 6px;
+}
+.studio-form textarea {
+  width: 100%;
+  min-height: 110px;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  font-size: 1rem; /* 16px — iOS не увеличивает страницу при фокусе */
+  resize: vertical;
+}
+.studio-counter {
+  margin: 0;
+  text-align: right;
+}
+.studio-label {
+  margin: 0 0 4px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.studio-translation {
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--blue-soft);
+  color: var(--blue-ink);
+}
+.studio-translation p:last-child {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.studio-error {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  color: var(--accent-soft-ink);
+}
+.studio-notice {
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  background: var(--green-soft);
+  color: var(--green-ink);
+}
+
+/* ---------- Исходное фото и версии ---------- */
+.studio-results h2 {
+  margin: 0 0 16px;
+  font-size: 1.25rem;
+}
+.photo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
+  gap: 16px;
+}
+.photo-card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.photo-card.is-live {
+  border-color: var(--green-ink);
+  box-shadow: 0 0 0 1px var(--green-ink);
+}
+.photo-frame {
+  position: relative;
+  display: block;
+  aspect-ratio: 1;
+  background: var(--surface-2);
+}
+.photo-frame img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.photo-live {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+}
+.photo-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px;
+}
+.photo-body h3,
+.photo-body p {
+  margin: 0;
+}
+.photo-body h3 {
+  font-size: 1rem;
+}
+.photo-prompts {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  font-size: 0.875rem;
+}
+.photo-prompts dt {
+  margin-top: 6px;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.photo-prompts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.photo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 8px;
+}
+.photo-actions .btn {
+  flex: 1 1 auto;
+  text-decoration: none;
+}
+
+/* На узком экране «В магазин» не помещается рядом с «Выйти» и темой; логотип ведёт туда же. */
+@media (max-width: 479px) {
+  .studio-back {
+    display: none;
+  }
+}
+
+@media (min-width: 900px) {
+  .studio-grid {
+    grid-template-columns: 340px 1fr;
+  }
+  .studio-form {
+    position: sticky;
+    top: 76px;
+  }
+}

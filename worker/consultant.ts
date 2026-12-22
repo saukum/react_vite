@@ -72,7 +72,7 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
 }
 
 /** Достаёт из ответа модели текст и запросы функций. Понимает и формат chat completions, и старый {response, tool_calls}. */
-function readTurn(result: unknown): ModelTurn {
+export function readTurn(result: unknown): ModelTurn {
   const root = asRecord(result)
   const choices = root?.choices
   const message = Array.isArray(choices) ? asRecord(asRecord(choices[0])?.message) : undefined
