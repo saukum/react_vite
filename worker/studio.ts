@@ -311,6 +311,7 @@ async function handleCheck(request: Request, env: Env): Promise<Response> {
       env.AI,
       { image: source, contentType: sourceResponse.headers.get('content-type') ?? 'image/jpeg' },
       { image: new Blob([picture]), contentType },
+      meta.promptRu,
     )
     return respond({ answers } satisfies CheckResponse)
   } catch (err) {
