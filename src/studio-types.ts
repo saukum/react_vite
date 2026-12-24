@@ -12,8 +12,14 @@ export const MAX_TRANSLATION_CHARS = 700
 export const CONTRAST_HINT =
   'Make the product the clear focal point: sharp focus, bright light on it, strong color and tonal contrast with the background so that it never blends into the background, hands, beard, fur or any other light object; keep the whole product visible.'
 
-/** Итоговый промпт для модели: перевод плюс, возможно, CONTRAST_HINT через пробел. */
-export const MAX_FINAL_PROMPT_CHARS = MAX_TRANSLATION_CHARS + CONTRAST_HINT.length + 1
+/** «Создать с проверкой»: сколько раз самое большее рисуем. */
+export const MAX_ATTEMPTS = 3
+/** Длина одной строки, дописанной после неудачной проверки. */
+export const MAX_FIX_LINE_CHARS = 250
+
+/** Итоговый промпт: перевод, возможно CONTRAST_HINT через пробел и дописанные строки, каждая с новой строки. */
+export const MAX_FINAL_PROMPT_CHARS =
+  MAX_TRANSLATION_CHARS + CONTRAST_HINT.length + 1 + (MAX_ATTEMPTS - 1) * (MAX_FIX_LINE_CHARS + 1)
 
 /** Одна сгенерированная версия фото товара. */
 export interface PhotoVersion {
@@ -78,6 +84,22 @@ export interface CheckAnswer {
 
 export interface CheckResponse {
   answers: CheckAnswer[]
+}
+
+/** Вопрос, на который проверка ответила «нет». */
+export type CheckProblem = Pick<CheckAnswer, 'question' | 'reason'>
+
+export interface RefineRequest {
+  productId: string
+  versionId: string
+  problems: CheckProblem[]
+}
+
+export interface RefineResponse {
+  /** Строка на английском, которую дописывают к промпту. */
+  line: string
+  /** Она же по-русски, для владельца. */
+  lineRu: string
 }
 
 export interface StudioError {

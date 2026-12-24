@@ -6,10 +6,33 @@ import { ThemeToggle } from '../components/ThemeToggle.tsx'
 import { products } from '../data/products.ts'
 import { useTheme } from '../theme/useTheme.ts'
 import { CATEGORIES, type Product } from '../types.ts'
-import { CONTRAST_HINT, MAX_PROMPT_CHARS, type CheckAnswer, type PhotoVersion, type VersionsResponse } from '../studio-types.ts'
+import {
+  CONTRAST_HINT,
+  MAX_ATTEMPTS,
+  MAX_PROMPT_CHARS,
+  type CheckAnswer,
+  type PhotoVersion,
+  type RefineResponse,
+  type VersionsResponse,
+} from '../studio-types.ts'
 import { readSavedKey, saveKey, studioApi, StudioApiError } from './api.ts'
 
-type Phase = 'idle' | 'translating' | 'generating'
+type Phase = 'idle' | 'translating' | 'generating' | 'checking' | 'refining'
+
+/** Одна попытка «Создать с проверкой»; поля заполняются по мере готовности. */
+interface Step {
+  version: PhotoVersion
+  answers?: CheckAnswer[]
+  /** Что дописано к промпту после этой попытки. */
+  fix?: RefineResponse
+}
+
+const PHASE_TEXT = {
+  translating: 'Перевожу…',
+  generating: 'Модель редактирует фото, это занимает до минуты.',
+  checking: 'Проверяю фото…',
+  refining: 'Дописываю промпт…',
+}
 
 const dateFormat = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeStyle: 'short' })
 
@@ -52,6 +75,53 @@ function KeyGate({ initialError, onSubmit }: { initialError: string; onSubmit: (
         Войти
       </button>
     </form>
+  )
+}
+
+function CheckList({ answers, label }: { answers: CheckAnswer[]; label: string }) {
+  return (
+    <ul className="photo-check" aria-label={label} aria-live="polite">
+      {answers.map((a, i) => (
+        <li key={i}>
+          <span className="photo-check-question">{a.question}</span>{' '}
+          <strong className={a.answer === 'да' ? 'is-yes' : 'is-no'}>{a.answer}</strong>
+          <span className="muted">{a.reason}</span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** Все шаги «Создать с проверкой»: картинка, ответы проверки и дописанная строка. */
+function Steps({ steps, versions }: { steps: Step[]; versions: PhotoVersion[] }) {
+  return (
+    <section className="studio-steps" aria-label="Шаги создания с проверкой">
+      <h3>Создание с проверкой</h3>
+      <ol className="photo-grid">
+        {steps.map((step, i) => {
+          const number = versions.length - versions.findIndex((v) => v.id === step.version.id)
+          const title = `Попытка ${i + 1} из ${MAX_ATTEMPTS} · версия ${number}`
+          return (
+            <li key={step.version.id} className="photo-card">
+              <a className="photo-frame" href={step.version.url} target="_blank" rel="noreferrer" aria-label={`${title}: открыть в полном размере`}>
+                <img src={step.version.url} alt={title} width={1024} height={1024} decoding="async" />
+              </a>
+              <div className="photo-body">
+                <h4>{title}</h4>
+                {step.answers ? <CheckList answers={step.answers} label={`${title}: результаты проверки`} /> : <p className="muted">Проверки пока нет.</p>}
+                {step.fix && (
+                  <div className="studio-translation">
+                    <p className="studio-label">Дописано в промпт</p>
+                    <p lang="en">{step.fix.line}</p>
+                    {step.fix.lineRu && <p className="muted">{step.fix.lineRu}</p>}
+                  </div>
+                )}
+              </div>
+            </li>
+          )
+        })}
+      </ol>
+    </section>
   )
 }
 
@@ -111,17 +181,7 @@ function PhotoCard({
             {checkError}
           </p>
         )}
-        {answers && (
-          <ul className="photo-check" aria-label={`${title}: результаты проверки`} aria-live="polite">
-            {answers.map((a, i) => (
-              <li key={i}>
-                <span className="photo-check-question">{a.question}</span>{' '}
-                <strong className={a.answer === 'да' ? 'is-yes' : 'is-no'}>{a.answer}</strong>
-                <span className="muted">{a.reason}</span>
-              </li>
-            ))}
-          </ul>
-        )}
+        {answers && <CheckList answers={answers} label={`${title}: результаты проверки`} />}
         <h3>{title}</h3>
         {version ? (
           <>
@@ -170,6 +230,7 @@ function Workspace({ apiKey, onAuthError }: { apiKey: string; onAuthError: (mess
   /** Была ли добавка в последнем запросе: от этого зависит, что показать под переводом. */
   const [hintSent, setHintSent] = useState(false)
   const [createError, setCreateError] = useState('')
+  const [steps, setSteps] = useState<Step[]>([])
   const [publishing, setPublishing] = useState(false)
   const [notice, setNotice] = useState('')
 
@@ -196,8 +257,7 @@ function Workspace({ apiKey, onAuthError }: { apiKey: string; onAuthError: (mess
     return () => controller.abort()
   }, [apiKey, productId, handleError])
 
-  const create = async (e: FormEvent) => {
-    e.preventDefault()
+  const create = async (withCheck: boolean) => {
     const text = prompt.trim()
     if (text === '' || busy) return
     const forProduct = productId
@@ -205,18 +265,48 @@ function Workspace({ apiKey, onAuthError }: { apiKey: string; onAuthError: (mess
     setNotice('')
     setTranslation('')
     setHintSent(false)
+    setSteps([])
     setPhase('translating')
     try {
       // 1. Перевод показываем сразу, не дожидаясь картинки.
       const { english } = await studioApi.translate(apiKey, text)
       setTranslation(english)
       setHintSent(boostContrast)
-      setPhase('generating')
       // 2. В модель уходит именно то, что показано: перевод и, если включено, добавка про контраст.
-      const promptEn = boostContrast ? `${english} ${CONTRAST_HINT}` : english
-      const version = await studioApi.generate(apiKey, { productId: forProduct, promptRu: text, promptEn })
-      setData((d) => (d ? { ...d, versions: [version, ...d.versions] } : d))
-      setNotice('Новая версия готова.')
+      let promptEn = boostContrast ? `${english} ${CONTRAST_HINT}` : english
+
+      // 3. Без проверки — одна картинка. С проверкой — пока есть «нет», дописываем строку и рисуем снова.
+      for (let attempt = 1; ; attempt++) {
+        setPhase('generating')
+        const version = await studioApi.generate(apiKey, { productId: forProduct, promptRu: text, promptEn })
+        setData((d) => (d ? { ...d, versions: [version, ...d.versions] } : d))
+        if (!withCheck) {
+          setNotice('Новая версия готова.')
+          break
+        }
+        setSteps((list) => [...list, { version }])
+        const update = (patch: Partial<Step>) =>
+          setSteps((list) => list.map((s) => (s.version.id === version.id ? { ...s, ...patch } : s)))
+
+        setPhase('checking')
+        const { answers } = await studioApi.check(apiKey, { productId: forProduct, versionId: version.id })
+        update({ answers })
+        const problems = answers.filter((a) => a.answer === 'нет').map(({ question, reason }) => ({ question, reason }))
+        if (problems.length === 0) {
+          setNotice(`Проверка пройдена с попытки ${attempt}.`)
+          break
+        }
+        if (attempt === MAX_ATTEMPTS) {
+          setNotice(`Сделано ${MAX_ATTEMPTS} попытки, замечания остались. Посмотрите фото сами.`)
+          break
+        }
+
+        setPhase('refining')
+        const fix = await studioApi.refine(apiKey, { productId: forProduct, versionId: version.id, problems })
+        update({ fix })
+        // Прежние строки остаются, новая добавляется в конец.
+        promptEn = `${promptEn}\n${fix.line}`
+      }
     } catch (err) {
       setCreateError(handleError(err))
     } finally {
@@ -250,7 +340,13 @@ function Workspace({ apiKey, onAuthError }: { apiKey: string; onAuthError: (mess
 
   return (
     <div className="studio-grid">
-      <form className="studio-form" onSubmit={create}>
+      <form
+        className="studio-form"
+        onSubmit={(e) => {
+          e.preventDefault()
+          void create(false)
+        }}
+      >
         <div className="field">
           <label htmlFor="studio-product">Товар</label>
           <select
@@ -263,6 +359,7 @@ function Workspace({ apiKey, onAuthError }: { apiKey: string; onAuthError: (mess
               setData(null)
               setListError('')
               setTranslation('')
+              setSteps([])
               setCreateError('')
               setNotice('')
             }}
@@ -305,7 +402,10 @@ function Workspace({ apiKey, onAuthError }: { apiKey: string; onAuthError: (mess
         </label>
 
         <button type="submit" className="btn btn-primary btn-lg" disabled={busy || prompt.trim() === ''}>
-          {phase === 'translating' ? 'Перевожу…' : phase === 'generating' ? 'Создаю фото…' : 'Создать'}
+          Создать
+        </button>
+        <button type="button" className="btn btn-lg" disabled={busy || prompt.trim() === ''} onClick={() => void create(true)}>
+          Создать с проверкой
         </button>
 
         {(translation || phase === 'translating') && (
@@ -320,7 +420,11 @@ function Workspace({ apiKey, onAuthError }: { apiKey: string; onAuthError: (mess
             )}
           </div>
         )}
-        {phase === 'generating' && <p className="muted" role="status">Модель редактирует фото, это занимает до минуты.</p>}
+        {phase !== 'idle' && (
+          <p className="muted" role="status">
+            {PHASE_TEXT[phase]}
+          </p>
+        )}
         {createError && (
           <p className="studio-error" role="alert">
             {createError}
@@ -335,6 +439,7 @@ function Workspace({ apiKey, onAuthError }: { apiKey: string; onAuthError: (mess
 
       <section className="studio-results" aria-label={`Фото товара «${product.name}»`}>
         <h2>{product.name}</h2>
+        {data && steps.length > 0 && <Steps steps={steps} versions={data.versions} />}
         {listError ? (
           <p className="studio-error" role="alert">
             {listError}

@@ -198,6 +198,7 @@
 }
 .photo-prompts dd {
   margin: 0;
+  white-space: pre-line;
   overflow-wrap: anywhere;
 }
 .photo-check {
@@ -222,6 +223,22 @@
 }
 .photo-check li > .muted {
   display: block;
+}
+.studio-steps {
+  margin-bottom: 24px;
+}
+.studio-steps h3 {
+  margin: 0 0 12px;
+  font-size: 1rem;
+}
+.studio-steps ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.photo-body h4 {
+  margin: 0;
+  font-size: 0.95rem;
 }
 .photo-actions {
   display: flex;

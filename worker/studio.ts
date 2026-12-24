@@ -3,10 +3,12 @@ import {
   MAX_FINAL_PROMPT_CHARS,
   MAX_PROMPT_CHARS,
   MAX_TRANSLATION_CHARS,
+  type CheckProblem,
   type CheckRequest,
   type CheckResponse,
   type LivePhotosResponse,
   type PhotoVersion,
+  type RefineResponse,
   type SetLiveRequest,
   type SetLiveResponse,
   type StudioError,
@@ -15,6 +17,7 @@ import {
 } from '../src/studio-types.ts'
 import { readTurn } from './consultant.ts'
 import { CHECK_QUESTIONS, checkPhoto } from './photo-check.ts'
+import { writeFixLine } from './prompt-fix.ts'
 
 /** Перевод промпта с русского на английский. */
 export const TRANSLATE_MODEL = '@cf/google/gemma-4-26b-a4b-it'
@@ -320,6 +323,41 @@ async function handleCheck(request: Request, env: Env): Promise<Response> {
   }
 }
 
+/** Замечания проверки из запроса: непустой список коротких пар «вопрос — объяснение». */
+function readProblems(value: unknown): CheckProblem[] | undefined {
+  if (!Array.isArray(value) || value.length === 0 || value.length > 20) return undefined
+  const problems: CheckProblem[] = []
+  for (const item of value as (Partial<CheckProblem> | null)[]) {
+    const question = readText(item?.question, 300)
+    const reason = readText(item?.reason, 600)
+    if (question === undefined || reason === undefined) return undefined
+    problems.push({ question, reason })
+  }
+  return problems
+}
+
+async function handleRefine(request: Request, env: Env): Promise<Response> {
+  const parsed = await readJson(request)
+  if (!parsed.ok) return parsed.response
+  const product = findProduct(parsed.body.productId)
+  if (!product) return fail('Такого товара нет в каталоге.', 400)
+  const { versionId } = parsed.body
+  if (typeof versionId !== 'string' || !VERSION_ID.test(versionId)) return fail('Неверный номер версии.', 400)
+  const problems = readProblems(parsed.body.problems)
+  if (!problems) return fail('Нет замечаний, по которым дописывать промпт.', 400)
+
+  const meta = await readMeta(env, product.id, versionId)
+  if (!meta) return fail('Такой версии нет.', 404)
+  if (!(await underLimit(env))) return fail('Слишком часто. Подождите минуту.', 429, { 'Retry-After': '60' })
+
+  try {
+    return respond((await writeFixLine(env.AI, meta.promptRu, meta.promptEn, problems)) satisfies RefineResponse)
+  } catch (err) {
+    console.error('prompt fix failed', err)
+    return fail('Не получилось дописать промпт. Попробуйте ещё раз.', 502)
+  }
+}
+
 async function handleVersions(request: Request, env: Env): Promise<Response> {
   const product = findProduct(new URL(request.url).searchParams.get('product'))
   if (!product) return fail('Такого товара нет в каталоге.', 400)
@@ -387,7 +425,7 @@ export async function handleStudio(request: Request, env: Env, pathname: string)
   const route = pathname.slice('/api/studio/'.length)
   const post = request.method === 'POST'
   const get = request.method === 'GET'
-  if (route === 'translate' || route === 'generate' || route === 'live' || route === 'check') {
+  if (route === 'translate' || route === 'generate' || route === 'live' || route === 'check' || route === 'refine') {
     if (!post) return fail('Нужен POST.', 405)
   } else if (route === 'versions') {
     if (!get) return fail('Нужен GET.', 405)
@@ -403,6 +441,8 @@ export async function handleStudio(request: Request, env: Env, pathname: string)
       return handleTranslate(request, env)
     case 'generate':
       return handleGenerate(request, env)
+    case 'refine':
+      return handleRefine(request, env)
     case 'check':
       return handleCheck(request, env)
     case 'live':

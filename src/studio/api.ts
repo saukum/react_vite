@@ -3,6 +3,8 @@ import type {
   CheckResponse,
   GenerateRequest,
   PhotoVersion,
+  RefineRequest,
+  RefineResponse,
   SetLiveRequest,
   SetLiveResponse,
   StudioError,
@@ -77,6 +79,8 @@ export const studioApi = {
   generate: (key: string, request: GenerateRequest) => call<PhotoVersion>(key, '/api/studio/generate', { body: request }),
 
   check: (key: string, request: CheckRequest) => call<CheckResponse>(key, '/api/studio/check', { body: request }),
+
+  refine: (key: string, request: RefineRequest) => call<RefineResponse>(key, '/api/studio/refine', { body: request }),
 
   setLive: (key: string, request: SetLiveRequest) => call<SetLiveResponse>(key, '/api/studio/live', { body: request }),
 }
