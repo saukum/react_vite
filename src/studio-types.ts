@@ -1,9 +1,19 @@
 /** Общие типы сайта и Worker для «Фотостудии». */
 
-/** Длина русского промпта. Ограничена, потому что промпты лежат в метаданных R2 (там не больше 2 КБ на объект). */
+/** Длина русского промпта. */
 export const MAX_PROMPT_CHARS = 400
 /** Длина английского перевода. */
 export const MAX_TRANSLATION_CHARS = 700
+
+/**
+ * Добавка к английскому промпту, когда включено «Усилить контраст товара».
+ * Нужна, потому что модель сама не следит за контрастом: светлый товар на светлом фоне, в бороде или меху теряется.
+ */
+export const CONTRAST_HINT =
+  'Make the product the clear focal point: sharp focus, bright light on it, strong color and tonal contrast with the background so that it never blends into the background, hands, beard, fur or any other light object; keep the whole product visible.'
+
+/** Итоговый промпт для модели: перевод плюс, возможно, CONTRAST_HINT через пробел. */
+export const MAX_FINAL_PROMPT_CHARS = MAX_TRANSLATION_CHARS + CONTRAST_HINT.length + 1
 
 /** Одна сгенерированная версия фото товара. */
 export interface PhotoVersion {
@@ -12,7 +22,7 @@ export interface PhotoVersion {
   url: string
   /** Промпт, как его написал владелец (по-русски). */
   promptRu: string
-  /** Английский перевод, который ушёл в модель. */
+  /** Английский промпт, который ушёл в модель: перевод и, если было включено усиление контраста, добавка к нему. */
   promptEn: string
   /** ISO-время создания. */
   createdAt: string
@@ -52,6 +62,22 @@ export interface SetLiveResponse {
 /** Что показывает витрина: id товара → адрес замены. Товаров без замены в списке нет. */
 export interface LivePhotosResponse {
   photos: Record<string, string>
+}
+
+export interface CheckRequest {
+  productId: string
+  versionId: string
+}
+
+export interface CheckAnswer {
+  question: string
+  answer: 'да' | 'нет'
+  /** Одна фраза, почему так. */
+  reason: string
+}
+
+export interface CheckResponse {
+  answers: CheckAnswer[]
 }
 
 export interface StudioError {

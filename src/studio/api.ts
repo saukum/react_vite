@@ -1,4 +1,6 @@
 import type {
+  CheckRequest,
+  CheckResponse,
   GenerateRequest,
   PhotoVersion,
   SetLiveRequest,
@@ -73,6 +75,8 @@ export const studioApi = {
   translate: (key: string, prompt: string) => call<TranslateResponse>(key, '/api/studio/translate', { body: { prompt } }),
 
   generate: (key: string, request: GenerateRequest) => call<PhotoVersion>(key, '/api/studio/generate', { body: request }),
+
+  check: (key: string, request: CheckRequest) => call<CheckResponse>(key, '/api/studio/check', { body: request }),
 
   setLive: (key: string, request: SetLiveRequest) => call<SetLiveResponse>(key, '/api/studio/live', { body: request }),
 }

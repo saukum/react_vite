@@ -81,13 +81,36 @@
   font-weight: 600;
   color: var(--muted);
 }
+.studio-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-weight: 600;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+.studio-check input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+}
+.studio-check small {
+  display: block;
+  margin-top: 2px;
+  font-weight: 400;
+}
+.studio-label-gap {
+  margin-top: 12px;
+}
 .studio-translation {
   padding: 12px 14px;
   border-radius: var(--radius-sm);
   background: var(--blue-soft);
   color: var(--blue-ink);
 }
-.studio-translation p:last-child {
+.studio-translation p:not(.studio-label) {
   margin: 0;
   overflow-wrap: anywhere;
 }
@@ -176,6 +199,29 @@
 .photo-prompts dd {
   margin: 0;
   overflow-wrap: anywhere;
+}
+.photo-check {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px;
+  list-style: none;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+.photo-check-question {
+  font-weight: 600;
+}
+.photo-check .is-yes {
+  color: var(--green-ink);
+}
+.photo-check .is-no {
+  color: var(--accent-soft-ink);
+}
+.photo-check li > .muted {
+  display: block;
 }
 .photo-actions {
   display: flex;

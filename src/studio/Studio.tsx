@@ -6,7 +6,7 @@ import { ThemeToggle } from '../components/ThemeToggle.tsx'
 import { products } from '../data/products.ts'
 import { useTheme } from '../theme/useTheme.ts'
 import { CATEGORIES, type Product } from '../types.ts'
-import { MAX_PROMPT_CHARS, type PhotoVersion, type VersionsResponse } from '../studio-types.ts'
+import { CONTRAST_HINT, MAX_PROMPT_CHARS, type CheckAnswer, type PhotoVersion, type VersionsResponse } from '../studio-types.ts'
 import { readSavedKey, saveKey, studioApi, StudioApiError } from './api.ts'
 
 type Phase = 'idle' | 'translating' | 'generating'
@@ -63,6 +63,7 @@ function PhotoCard({
   version,
   busy,
   onPublish,
+  onCheck,
 }: {
   product: Product
   title: string
@@ -72,7 +73,27 @@ function PhotoCard({
   version?: PhotoVersion
   busy: boolean
   onPublish: () => void
+  /** Нет у исходного фото: проверять нечего. */
+  onCheck?: () => Promise<CheckAnswer[]>
 }) {
+  const [checking, setChecking] = useState(false)
+  const [answers, setAnswers] = useState<CheckAnswer[] | null>(null)
+  const [checkError, setCheckError] = useState('')
+
+  const check = async () => {
+    if (!onCheck) return
+    setChecking(true)
+    setAnswers(null)
+    setCheckError('')
+    try {
+      setAnswers(await onCheck())
+    } catch (err) {
+      setCheckError(errorText(err))
+    } finally {
+      setChecking(false)
+    }
+  }
+
   return (
     <article className={isLive ? 'photo-card is-live' : 'photo-card'}>
       <a className="photo-frame" href={imageUrl} target="_blank" rel="noreferrer" aria-label={`${title}: открыть в полном размере`}>
@@ -80,6 +101,27 @@ function PhotoCard({
         {isLive && <span className="badge badge-new photo-live">На сайте</span>}
       </a>
       <div className="photo-body">
+        {checking && (
+          <p className="muted" role="status">
+            Проверяю фото…
+          </p>
+        )}
+        {checkError && (
+          <p className="studio-error" role="alert">
+            {checkError}
+          </p>
+        )}
+        {answers && (
+          <ul className="photo-check" aria-label={`${title}: результаты проверки`} aria-live="polite">
+            {answers.map((a, i) => (
+              <li key={i}>
+                <span className="photo-check-question">{a.question}</span>{' '}
+                <strong className={a.answer === 'да' ? 'is-yes' : 'is-no'}>{a.answer}</strong>
+                <span className="muted">{a.reason}</span>
+              </li>
+            ))}
+          </ul>
+        )}
         <h3>{title}</h3>
         {version ? (
           <>
@@ -87,7 +129,7 @@ function PhotoCard({
             <dl className="photo-prompts">
               <dt>Промпт</dt>
               <dd lang="ru">{version.promptRu}</dd>
-              <dt>Перевод</dt>
+              <dt>Ушло в модель (англ.)</dt>
               <dd lang="en" className="muted">
                 {version.promptEn}
               </dd>
@@ -97,6 +139,11 @@ function PhotoCard({
           <p className="muted">Фото из каталога без изменений.</p>
         )}
         <div className="photo-actions">
+          {onCheck && (
+            <button type="button" className="btn" disabled={checking} onClick={check}>
+              {checking ? 'Проверяю…' : 'Проверить'}
+            </button>
+          )}
           {version && (
             <a className="btn" href={version.url} download={fileName(product.id, version)}>
               Скачать
@@ -118,6 +165,10 @@ function Workspace({ apiKey, onAuthError }: { apiKey: string; onAuthError: (mess
   const [prompt, setPrompt] = useState('')
   const [phase, setPhase] = useState<Phase>('idle')
   const [translation, setTranslation] = useState('')
+  // Включено по умолчанию: светлый товар на светлом фоне иначе теряется.
+  const [boostContrast, setBoostContrast] = useState(true)
+  /** Была ли добавка в последнем запросе: от этого зависит, что показать под переводом. */
+  const [hintSent, setHintSent] = useState(false)
   const [createError, setCreateError] = useState('')
   const [publishing, setPublishing] = useState(false)
   const [notice, setNotice] = useState('')
@@ -153,14 +204,17 @@ function Workspace({ apiKey, onAuthError }: { apiKey: string; onAuthError: (mess
     setCreateError('')
     setNotice('')
     setTranslation('')
+    setHintSent(false)
     setPhase('translating')
     try {
       // 1. Перевод показываем сразу, не дожидаясь картинки.
       const { english } = await studioApi.translate(apiKey, text)
       setTranslation(english)
+      setHintSent(boostContrast)
       setPhase('generating')
-      // 2. В модель уходит именно этот перевод.
-      const version = await studioApi.generate(apiKey, { productId: forProduct, promptRu: text, promptEn: english })
+      // 2. В модель уходит именно то, что показано: перевод и, если включено, добавка про контраст.
+      const promptEn = boostContrast ? `${english} ${CONTRAST_HINT}` : english
+      const version = await studioApi.generate(apiKey, { productId: forProduct, promptRu: text, promptEn })
       setData((d) => (d ? { ...d, versions: [version, ...d.versions] } : d))
       setNotice('Новая версия готова.')
     } catch (err) {
@@ -182,6 +236,15 @@ function Workspace({ apiKey, onAuthError }: { apiKey: string; onAuthError: (mess
       setCreateError(handleError(err))
     } finally {
       setPublishing(false)
+    }
+  }
+
+  const check = async (versionId: string) => {
+    try {
+      return (await studioApi.check(apiKey, { productId, versionId })).answers
+    } catch (err) {
+      handleError(err) // неверный ключ возвращает на вход
+      throw err
     }
   }
 
@@ -233,6 +296,14 @@ function Workspace({ apiKey, onAuthError }: { apiKey: string; onAuthError: (mess
           </p>
         </div>
 
+        <label className="studio-check">
+          <input type="checkbox" checked={boostContrast} disabled={busy} onChange={(e) => setBoostContrast(e.target.checked)} />
+          <span>
+            Усилить контраст товара
+            <small className="muted">К промпту добавится фраза, чтобы товар был в резком фокусе и не сливался с фоном, бородой или мехом.</small>
+          </span>
+        </label>
+
         <button type="submit" className="btn btn-primary btn-lg" disabled={busy || prompt.trim() === ''}>
           {phase === 'translating' ? 'Перевожу…' : phase === 'generating' ? 'Создаю фото…' : 'Создать'}
         </button>
@@ -241,6 +312,12 @@ function Workspace({ apiKey, onAuthError }: { apiKey: string; onAuthError: (mess
           <div className="studio-translation" aria-live="polite">
             <p className="studio-label">Перевод на английский — его получит модель</p>
             <p lang="en">{translation || 'Перевожу…'}</p>
+            {hintSent && (
+              <>
+                <p className="studio-label studio-label-gap">Добавлено для контраста</p>
+                <p lang="en">{CONTRAST_HINT}</p>
+              </>
+            )}
           </div>
         )}
         {phase === 'generating' && <p className="muted" role="status">Модель редактирует фото, это занимает до минуты.</p>}
@@ -285,6 +362,7 @@ function Workspace({ apiKey, onAuthError }: { apiKey: string; onAuthError: (mess
                   version={version}
                   busy={busy}
                   onPublish={() => publish(version.id)}
+                  onCheck={() => check(version.id)}
                 />
               ))}
             </div>

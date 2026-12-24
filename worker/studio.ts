@@ -1,7 +1,10 @@
 import { products } from '../src/data/products.ts'
 import {
+  MAX_FINAL_PROMPT_CHARS,
   MAX_PROMPT_CHARS,
   MAX_TRANSLATION_CHARS,
+  type CheckRequest,
+  type CheckResponse,
   type LivePhotosResponse,
   type PhotoVersion,
   type SetLiveRequest,
@@ -11,6 +14,7 @@ import {
   type VersionsResponse,
 } from '../src/studio-types.ts'
 import { readTurn } from './consultant.ts'
+import { CHECK_QUESTIONS, checkPhoto } from './photo-check.ts'
 
 /** Перевод промпта с русского на английский. */
 export const TRANSLATE_MODEL = '@cf/google/gemma-4-26b-a4b-it'
@@ -153,55 +157,84 @@ export async function editPhoto(ai: Ai, source: Blob, promptEn: string): Promise
   return { bytes, ...type }
 }
 
-// ---------- Хранилище (R2) ----------
+// ---------- Хранилище (KV) ----------
+// Три вида записей:
+//   studio:live                 — что стоит на сайте: id товара → имя файла версии («<uuid>.<расширение>»);
+//   meta:<товар>:<uuid>         — JSON версии: промпты, время, имя файла (в метаданные KV они не влезают: там до 1 КБ);
+//   img:<товар>:<uuid>.<расш.>  — сама картинка.
+// KV в других дата-центрах догоняет запись до минуты, поэтому замена на витрине и свежая версия
+// в списке могут появиться с задержкой. Сама студия берёт данные из ответа на запись и этого не замечает.
 
-const LIVE_KEY = 'studio/live.json'
+const LIVE_KEY = 'studio:live'
+const FILE_NAME = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.(png|jpg|webp)$/
+const CONTENT_TYPES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' }
 
-function photoUrl(productId: string, versionId: string, extension: string): string {
-  return `/api/photo/${productId}/${versionId}.${extension}`
+const imageKey = (productId: string, file: string) => `img:${productId}:${file}`
+const metaKey = (productId: string, versionId: string) => `meta:${productId}:${versionId}`
+
+interface VersionMeta {
+  promptRu: string
+  promptEn: string
+  createdAt: string
+  /** Имя файла картинки: «<uuid>.<расширение>». */
+  file: string
 }
 
-/** Что сейчас стоит на сайте: id товара → id версии. */
-async function readLive(env: Env): Promise<Record<string, string>> {
-  const object = await env.PHOTOS.get(LIVE_KEY)
-  if (!object) return {}
-  try {
-    const data: unknown = await object.json()
-    if (typeof data !== 'object' || data === null) return {}
-    // Берём только известные товары и правильные id: файл лежит в нашем хранилище, но проверка дешёвая.
-    return Object.fromEntries(
-      Object.entries(data).filter(([productId, versionId]) => findProduct(productId) && typeof versionId === 'string' && VERSION_ID.test(versionId)),
-    ) as Record<string, string>
-  } catch {
-    return {}
+function photoUrl(productId: string, file: string): string {
+  return `/api/photo/${productId}/${file}`
+}
+
+function toVersion(productId: string, meta: VersionMeta): PhotoVersion {
+  return {
+    id: meta.file.slice(0, 36),
+    url: photoUrl(productId, meta.file),
+    promptRu: meta.promptRu,
+    promptEn: meta.promptEn,
+    createdAt: meta.createdAt,
   }
 }
 
-async function writeLive(env: Env, live: Record<string, string>): Promise<void> {
-  await env.PHOTOS.put(LIVE_KEY, JSON.stringify(live), { httpMetadata: { contentType: 'application/json' } })
+/** Запись версии из хранилища; всё, что не похоже на нашу запись, отбрасываем. */
+async function readMeta(env: Env, productId: string, versionId: string): Promise<VersionMeta | undefined> {
+  const data = await env.PHOTOS.get<Partial<VersionMeta>>(metaKey(productId, versionId), 'json')
+  if (!data || typeof data.promptRu !== 'string' || typeof data.promptEn !== 'string' || typeof data.createdAt !== 'string') return undefined
+  if (typeof data.file !== 'string' || !FILE_NAME.test(data.file) || !data.file.startsWith(versionId)) return undefined
+  return { promptRu: data.promptRu, promptEn: data.promptEn, createdAt: data.createdAt, file: data.file }
 }
 
-/** Все версии товара, новые сверху. Промпты лежат в customMetadata самой картинки, поэтому хватает одного list. */
+/** Что сейчас стоит на сайте: id товара → имя файла версии. */
+async function readLive(env: Env): Promise<Record<string, string>> {
+  const data = await env.PHOTOS.get<unknown>(LIVE_KEY, 'json')
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) return {}
+  return Object.fromEntries(Object.entries(data).filter(([productId, file]) => findProduct(productId) && typeof file === 'string' && FILE_NAME.test(file))) as Record<
+    string,
+    string
+  >
+}
+
+async function writeLive(env: Env, live: Record<string, string>): Promise<void> {
+  await env.PHOTOS.put(LIVE_KEY, JSON.stringify(live))
+}
+
+/** Все версии товара, новые сверху. */
 async function listVersions(env: Env, productId: string): Promise<PhotoVersion[]> {
-  const versions: PhotoVersion[] = []
+  const prefix = metaKey(productId, '')
+  const ids: string[] = []
   let cursor: string | undefined
   do {
-    const page = await env.PHOTOS.list({ prefix: `studio/${productId}/`, include: ['customMetadata'], cursor })
-    for (const object of page.objects) {
-      const file = object.key.slice(`studio/${productId}/`.length)
-      const match = /^([0-9a-f-]{36})\.(png|jpg|webp)$/.exec(file)
-      if (!match || !VERSION_ID.test(match[1]!)) continue
-      versions.push({
-        id: match[1]!,
-        url: photoUrl(productId, match[1]!, match[2]!),
-        promptRu: object.customMetadata?.promptRu ?? '',
-        promptEn: object.customMetadata?.promptEn ?? '',
-        createdAt: object.customMetadata?.createdAt ?? object.uploaded.toISOString(),
-      })
+    const page = await env.PHOTOS.list({ prefix, cursor })
+    for (const key of page.keys) {
+      const id = key.name.slice(prefix.length)
+      if (VERSION_ID.test(id)) ids.push(id)
     }
-    cursor = page.truncated ? page.cursor : undefined
+    cursor = page.list_complete ? undefined : page.cursor
   } while (cursor)
-  return versions.toSorted((a, b) => b.createdAt.localeCompare(a.createdAt))
+
+  const metas = await Promise.all(ids.map((id) => readMeta(env, productId, id)))
+  return metas
+    .filter((meta) => meta !== undefined)
+    .map((meta) => toVersion(productId, meta))
+    .toSorted((a, b) => b.createdAt.localeCompare(a.createdAt))
 }
 
 // ---------- Обработчики ----------
@@ -228,7 +261,7 @@ async function handleGenerate(request: Request, env: Env): Promise<Response> {
   if (!product) return fail('Такого товара нет в каталоге.', 400)
   if (!product.image) return fail('У товара нет исходного фото.', 400)
   const promptRu = readText(parsed.body.promptRu, MAX_PROMPT_CHARS)
-  const promptEn = readText(parsed.body.promptEn, MAX_TRANSLATION_CHARS)
+  const promptEn = readText(parsed.body.promptEn, MAX_FINAL_PROMPT_CHARS)
   if (promptRu === undefined || promptEn === undefined) return fail('Промпт и его перевод обязательны.', 400)
   if (!(await underLimit(env))) return fail('Слишком часто. Подождите минуту.', 429, { 'Retry-After': '60' })
 
@@ -245,23 +278,53 @@ async function handleGenerate(request: Request, env: Env): Promise<Response> {
   }
 
   const id = crypto.randomUUID()
-  const createdAt = new Date().toISOString()
-  await env.PHOTOS.put(`studio/${product.id}/${id}.${image.extension}`, image.bytes, {
-    httpMetadata: { contentType: image.contentType },
-    customMetadata: { promptRu, promptEn, createdAt },
-  })
+  const file = `${id}.${image.extension}`
+  const meta: VersionMeta = { promptRu, promptEn, createdAt: new Date().toISOString(), file }
+  // Сначала картинка, потом запись о ней: версия без картинки в списке не появится.
+  await env.PHOTOS.put(imageKey(product.id, file), image.bytes)
+  await env.PHOTOS.put(metaKey(product.id, id), JSON.stringify(meta))
 
-  const version: PhotoVersion = { id, url: photoUrl(product.id, id, image.extension), promptRu, promptEn, createdAt }
-  return respond(version)
+  return respond(toVersion(product.id, meta))
+}
+
+async function handleCheck(request: Request, env: Env): Promise<Response> {
+  const parsed = await readJson(request)
+  if (!parsed.ok) return parsed.response
+  const product = findProduct(parsed.body.productId)
+  if (!product?.image) return fail('Такого товара с фото нет в каталоге.', 400)
+  const { versionId } = parsed.body as Partial<CheckRequest>
+  if (typeof versionId !== 'string' || !VERSION_ID.test(versionId)) return fail('Неверный номер версии.', 400)
+  if (CHECK_QUESTIONS.length === 0) return fail('В файле вопросов проверки нет ни одного вопроса.', 500)
+
+  const meta = await readMeta(env, product.id, versionId)
+  const picture = meta && (await env.PHOTOS.get(imageKey(product.id, meta.file), 'arrayBuffer'))
+  if (!meta || !picture) return fail('Такой версии нет.', 404)
+  if (!(await underLimit(env))) return fail('Слишком часто. Подождите минуту.', 429, { 'Retry-After': '60' })
+
+  const sourceResponse = await env.ASSETS.fetch(new URL(product.image, request.url))
+  if (!sourceResponse.ok) return fail('Не удалось загрузить исходное фото.', 502)
+  const source = await sourceResponse.blob()
+  const contentType = CONTENT_TYPES[meta.file.slice(meta.file.lastIndexOf('.') + 1)]!
+
+  try {
+    const answers = await checkPhoto(
+      env.AI,
+      { image: source, contentType: sourceResponse.headers.get('content-type') ?? 'image/jpeg' },
+      { image: new Blob([picture]), contentType },
+    )
+    return respond({ answers } satisfies CheckResponse)
+  } catch (err) {
+    console.error('photo check failed', err)
+    return fail('Не получилось проверить фото. Попробуйте ещё раз.', 502)
+  }
 }
 
 async function handleVersions(request: Request, env: Env): Promise<Response> {
   const product = findProduct(new URL(request.url).searchParams.get('product'))
   if (!product) return fail('Такого товара нет в каталоге.', 400)
   const [live, versions] = await Promise.all([readLive(env), listVersions(env, product.id)])
-  // Если выбранная версия пропала из хранилища, считаем, что на сайте исходное фото (так же решит и витрина).
-  const current = live[product.id]
-  return respond({ live: versions.some((v) => v.id === current) ? current! : null, versions } satisfies VersionsResponse)
+  const file = live[product.id]
+  return respond({ live: file ? file.slice(0, 36) : null, versions } satisfies VersionsResponse)
 }
 
 async function handleSetLive(request: Request, env: Env): Promise<Response> {
@@ -276,8 +339,10 @@ async function handleSetLive(request: Request, env: Env): Promise<Response> {
     delete live[product.id]
   } else {
     if (typeof versionId !== 'string' || !VERSION_ID.test(versionId)) return fail('Неверный номер версии.', 400)
-    if (!(await listVersions(env, product.id)).some((v) => v.id === versionId)) return fail('Такой версии нет.', 404)
-    live[product.id] = versionId
+    // Проверяем запись напрямую: список KV может ещё не знать о только что созданной версии.
+    const meta = await readMeta(env, product.id, versionId)
+    if (!meta) return fail('Такой версии нет.', 404)
+    live[product.id] = meta.file
   }
   await writeLive(env, live)
   return respond({ live: versionId } satisfies SetLiveResponse)
@@ -286,26 +351,21 @@ async function handleSetLive(request: Request, env: Env): Promise<Response> {
 /** Витрина: какие фото заменены. Открытый запрос, ничего секретного в нём нет. */
 async function handleLivePhotos(env: Env): Promise<Response> {
   const live = await readLive(env)
-  const photos: Record<string, string> = {}
-  await Promise.all(
-    Object.entries(live).map(async ([productId, versionId]) => {
-      const page = await env.PHOTOS.list({ prefix: `studio/${productId}/${versionId}.`, limit: 1 })
-      const extension = page.objects[0]?.key.split('.').pop()
-      if (extension) photos[productId] = photoUrl(productId, versionId, extension)
-    }),
-  )
+  const photos = Object.fromEntries(Object.entries(live).map(([productId, file]) => [productId, photoUrl(productId, file)]))
   return respond({ photos } satisfies LivePhotosResponse)
 }
 
 /** Сама картинка. Адрес содержит случайный id версии, поэтому кэшируем навсегда. */
 async function handlePhoto(request: Request, env: Env, rest: string): Promise<Response> {
-  const match = /^([a-z0-9-]+)\/([0-9a-f-]{36})\.(png|jpg|webp)$/.exec(rest)
-  if (!match || !findProduct(match[1]) || !VERSION_ID.test(match[2]!)) return fail('Не найдено.', 404)
-  const object = await env.PHOTOS.get(`studio/${match[1]}/${match[2]}.${match[3]}`)
-  if (!object) return fail('Не найдено.', 404)
-  return new Response(request.method === 'HEAD' ? null : object.body, {
+  const match = /^([a-z0-9-]+)\/(.+)$/.exec(rest)
+  const file = match?.[2]
+  const extension = file ? FILE_NAME.exec(file)?.[2] : undefined
+  if (!match || !file || !extension || !findProduct(match[1])) return fail('Не найдено.', 404)
+  const body = await env.PHOTOS.get(imageKey(match[1]!, file), 'stream')
+  if (!body) return fail('Не найдено.', 404)
+  return new Response(request.method === 'HEAD' ? null : body, {
     headers: {
-      'Content-Type': object.httpMetadata?.contentType ?? 'application/octet-stream',
+      'Content-Type': CONTENT_TYPES[extension]!,
       'Cache-Control': 'public, max-age=31536000, immutable',
       'X-Content-Type-Options': 'nosniff',
     },
@@ -326,7 +386,7 @@ export async function handleStudio(request: Request, env: Env, pathname: string)
   const route = pathname.slice('/api/studio/'.length)
   const post = request.method === 'POST'
   const get = request.method === 'GET'
-  if (route === 'translate' || route === 'generate' || route === 'live') {
+  if (route === 'translate' || route === 'generate' || route === 'live' || route === 'check') {
     if (!post) return fail('Нужен POST.', 405)
   } else if (route === 'versions') {
     if (!get) return fail('Нужен GET.', 405)
@@ -342,6 +402,8 @@ export async function handleStudio(request: Request, env: Env, pathname: string)
       return handleTranslate(request, env)
     case 'generate':
       return handleGenerate(request, env)
+    case 'check':
+      return handleCheck(request, env)
     case 'live':
       return handleSetLive(request, env)
     default:
